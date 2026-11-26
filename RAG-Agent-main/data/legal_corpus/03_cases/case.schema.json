@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "住房租赁纠纷案例记录",
+  "type": "object",
+  "required": [
+    "id",
+    "corpus_type",
+    "source_type",
+    "source_title",
+    "source_url",
+    "publish_authority",
+    "cause",
+    "jurisdiction",
+    "facts",
+    "dispute_focus",
+    "holding",
+    "reasoning",
+    "result",
+    "legal_basis",
+    "tags",
+    "redaction_status",
+    "review_status"
+  ],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "corpus_type": {"const": "case"},
+    "source_type": {
+      "enum": [
+        "official_guiding_case",
+        "official_typical_case",
+        "official_case_news",
+        "judgment_document",
+        "cail_derived"
+      ]
+    },
+    "source_title": {"type": "string"},
+    "source_url": {"type": "string", "format": "uri"},
+    "publish_authority": {"type": "string"},
+    "publish_date": {"type": ["string", "null"]},
+    "decision_date": {"type": ["string", "null"]},
+    "case_number": {"type": ["string", "null"]},
+    "court": {"type": ["string", "null"]},
+    "cause": {"type": "string"},
+    "jurisdiction": {"type": "string"},
+    "facts": {"type": "string", "minLength": 30},
+    "dispute_focus": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "holding": {"type": "string", "minLength": 20},
+    "reasoning": {"type": "string", "minLength": 20},
+    "result": {"type": "string", "minLength": 10},
+    "legal_basis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["law_id", "article"],
+        "properties": {
+          "law_id": {"type": "string"},
+          "article": {"type": "string"},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "tags": {"type": "array", "items": {"type": "string"}},
+    "redaction_status": {
+      "enum": ["official_anonymized", "anonymized", "needs_anonymization"]
+    },
+    "review_status": {"type": "string"},
+    "notes": {"type": "string"}
+  }
+}

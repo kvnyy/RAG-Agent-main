@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+data/chroma_db/
+data/audit.jsonl
+data/feedback/
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.iml
+tests/*_result.json
