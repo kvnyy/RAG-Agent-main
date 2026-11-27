@@ -1,0 +1,4 @@
+-r requirements.txt
+sentence-transformers>=3.3,<6
+cnocr>=2.3,<3
+pdf2image>=1.17,<2

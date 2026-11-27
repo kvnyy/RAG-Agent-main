@@ -1,0 +1,131 @@
+name: rag-platform
+
+x-backend-environment: &backend-environment
+  APP_ENV: production
+  DATABASE_URL: postgresql+psycopg://rag:rag_password@postgres:5432/rag
+  STORAGE_BACKEND: minio
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-ragadmin}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-ragadmin123}
+  MINIO_BUCKET: rag-files
+  VECTOR_BACKEND: qdrant
+  QDRANT_URL: http://qdrant:6333
+  QDRANT_COLLECTION: rag_chunks
+  EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-hash}
+  EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-384}
+  CHAT_BACKEND: ${CHAT_BACKEND:-extractive}
+  CHAT_BASE_URL: ${CHAT_BASE_URL:-https://api.deepseek.com}
+  CHAT_MODEL: ${CHAT_MODEL:-deepseek-chat}
+  CHAT_API_KEY: ${CHAT_API_KEY:-}
+  JOB_BACKEND: celery
+  REDIS_URL: redis://redis:6379/0
+  AUTH_MODE: ${AUTH_MODE:-dev}
+  SESSION_SECRET: ${SESSION_SECRET:-replace-with-a-long-random-secret}
+  CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY:-replace-with-an-independent-encryption-key}
+  AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
+  OIDC_ISSUER: ${OIDC_ISSUER:-}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+  OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:8080/api/v1/auth/callback}
+  OIDC_DEFAULT_WORKSPACE_ID: ${OIDC_DEFAULT_WORKSPACE_ID:-workspace-default}
+  OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.4
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/6333"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-ragadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-ragadmin123}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  worker:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    command: ["celery", "-A", "backend.app.infrastructure.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=4"]
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../frontend-react
+      dockerfile: Dockerfile
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres-data:
+  qdrant-data:
+  redis-data:
+  minio-data:

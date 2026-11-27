@@ -1,0 +1,15 @@
+.git
+.idea
+.vscode
+.venv
+venv
+__pycache__
+*.pyc
+*.log
+data/chroma_db
+data/object_store
+data/platform.db
+frontend-react/node_modules
+frontend-react/dist
+tests
+*.md

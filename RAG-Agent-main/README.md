@@ -1,5 +1,10 @@
 # 租房合同避坑助手（RAG + Agent）
 
+> **v3 平台入口：** 项目已完成通用可配置 RAG 平台重构。新 FastAPI/DDD 后端位于
+> `backend/app`，React 前端位于 `frontend-react`，完整启动与架构说明见
+> [README.platform.md](README.platform.md)。本文件其余内容描述保留的旧版 Streamlit
+> Demo 与兼容接口。
+
 上传或粘贴租房合同，自动识别风险条款，输出按风险排序的报告、修改建议和租房知识问答。
 
 面向的场景：租客看不懂合同、不知道哪些条款不合理，需要一个能指出"哪一条有问题、为什么、怎么改"的工具。

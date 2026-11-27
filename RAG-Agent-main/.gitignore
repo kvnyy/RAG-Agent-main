@@ -14,3 +14,13 @@ data/feedback/
 Thumbs.db
 *.iml
 tests/*_result.json
+data/platform.db
+data/object_store/
+data/memory_vectors.json
+frontend-react/node_modules/
+frontend-react/dist/
+.pytest_cache/
+.ruff_cache/
+.import_linter_cache/
+.coverage
+htmlcov/

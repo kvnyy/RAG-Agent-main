@@ -1,0 +1,12 @@
+name: legal_lease_risk
+version: 1.0.0
+contract_version: "1.0"
+description: 租房合同风险审查领域包，核心平台不依赖本领域规则。
+capabilities:
+  - domain.lease_risk_scan
+metadata_schema:
+  document_type: string
+  jurisdiction: string
+workflows:
+  - standard_v1
+  - router_hybrid_v1
