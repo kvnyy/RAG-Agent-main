@@ -25,7 +25,6 @@ import {
   Segmented,
   Select,
   Space,
-  Steps,
   Switch,
   Tabs,
   Tag,
@@ -45,6 +44,11 @@ import {
   updateConfigProfile,
   validateConfigProfile,
 } from "../api/client";
+import {
+  WorkflowGuide,
+  workflowStageOptions,
+  type WorkflowStage,
+} from "../components/WorkflowGuide";
 import type { Capabilities, ConfigProfile } from "../types";
 
 type ProfileType = ConfigProfile["profile_type"];
@@ -54,22 +58,9 @@ const profileTypes: Array<{ key: ProfileType; label: string; hint: string }> = [
   { key: "model", label: "模型", hint: "聊天模型、端点与运行时参数" },
   { key: "index", label: "索引", hint: "解析、切分、向量与重排算法" },
   { key: "retrieval", label: "检索", hint: "召回、融合和上下文预算" },
-  { key: "workflow", label: "工作流", hint: "预设或可视化组合 RAG 阶段" },
+  { key: "workflow", label: "工作流", hint: "查看每步输入、处理逻辑、输出与参数" },
   { key: "prompt", label: "Prompt", hint: "系统约束与拒答策略" },
   { key: "domain", label: "领域包", hint: "领域能力和工具开关" },
-];
-
-const workflowStageOptions = [
-  { value: "query.rewrite", label: "查询改写" },
-  { value: "query.classifier", label: "问题分类" },
-  { value: "query.adaptive_classifier", label: "Adaptive RAG 三路分类" },
-  { value: "retrieval.hybrid", label: "混合检索" },
-  { value: "retrieval.adaptive", label: "自适应检索（含多跳）" },
-  { value: "retrieval.tree_search", label: "MCTS 证据树检索" },
-  { value: "ranking.rerank", label: "重排" },
-  { value: "context.assemble", label: "上下文装配" },
-  { value: "generation.answer", label: "答案生成" },
-  { value: "validation.citation", label: "引用校验" },
 ];
 
 const labels: Record<string, string> = {
@@ -830,24 +821,13 @@ function ConfigFields({
 }
 
 function WorkflowPreview({ template, stages }: { template: string; stages: string[] }) {
-  const resolved =
+  const resolved: WorkflowStage[] =
     template === "standard_v1"
-      ? standardStages.map((stage) => stage.type)
+      ? standardStages
       : template === "router_hybrid_v1"
-        ? routerStages.map((stage) => stage.type)
-        : stages;
-  if (!resolved.length) return null;
-  return (
-    <div className="workflow-preview compact-preview">
-      <Space wrap>
-        {resolved.map((stage, index) => (
-          <Tag color={index === resolved.length - 1 ? "green" : "cyan"} key={`${stage}-${index}`}>
-            {workflowStageOptions.find((item) => item.value === stage)?.label ?? stage}
-          </Tag>
-        ))}
-      </Space>
-    </div>
-  );
+        ? routerStages
+        : stages.map((type) => ({ type, config: {} }));
+  return <WorkflowGuide stages={resolved} compact />;
 }
 
 function ConfigDetail({ profile }: { profile: ConfigProfile }) {
@@ -876,20 +856,7 @@ function ConfigDetail({ profile }: { profile: ConfigProfile }) {
       />
       {profile.profile_type === "workflow" && (
         <div className="workflow-preview">
-          <Typography.Title level={5}>阶段拓扑</Typography.Title>
-          <Steps
-            direction="vertical"
-            size="small"
-            current={-1}
-            items={workflowStagesFromProfile(profile).map((stage) => ({
-              title: workflowStageOptions.find((item) => item.value === stage.type)?.label ?? stage.type,
-              description: (
-                <Typography.Text type="secondary">
-                  {formatValue(stage.config ?? {})}
-                </Typography.Text>
-              ),
-            }))}
-          />
+          <WorkflowGuide stages={workflowStagesFromProfile(profile)} />
         </div>
       )}
       <Divider />
