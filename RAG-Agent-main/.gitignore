@@ -24,3 +24,4 @@ frontend-react/dist/
 .import_linter_cache/
 .coverage
 htmlcov/
+backend/app/plugins/InstructRAG
