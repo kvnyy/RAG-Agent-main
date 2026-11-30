@@ -200,6 +200,9 @@ def test_simple_route_generates_once_without_retrieval():
 
 def test_single_hop_route_uses_multi_query_dense_evidence_and_only_first_demo():
     executor, chat, index = make_executor({"commonsense": "low", "precision": "high"})
+    executor.reranker.score = lambda *_args: (_ for _ in ()).throw(
+        AssertionError("single-hop must not call a reranker")
+    )
     demos = [
         {"question": "demo one", "rationale": "The answer is one.", "documents": []},
         {"question": "demo two", "rationale": "The answer is two.", "documents": []},
@@ -216,11 +219,12 @@ def test_single_hop_route_uses_multi_query_dense_evidence_and_only_first_demo():
     assert state.citations[0].chunk_id == "c1"
     assert state.trace[-1]["candidate_count"] == 1
     assert state.trace[-1]["retrieval_mode"] == "dense_only_multi_query"
+    assert state.trace[-1]["ranking_mode"] == "dense_score"
 
 
 def test_single_hop_filters_low_scoring_evidence_before_prompt():
     executor, chat, index = make_executor({"commonsense": "low", "precision": "high"})
-    executor.reranker.score = lambda _query, texts: [0.2 for _text in texts]
+    index.hits = [{"chunk_id": "c1", "score": 0.2}]
     state = executor.execute(make_state(), {"dimensions": {"examples": []}})
     assert index.calls == 2
     assert state.evidence == []
@@ -228,8 +232,14 @@ def test_single_hop_filters_low_scoring_evidence_before_prompt():
     assert "Doc1" not in chat.prompts[-1][1]
 
 
-def test_dense_route_rejects_silent_lexical_reranker_fallback():
-    executor, _chat, index = make_executor({"commonsense": "low", "precision": "high"})
+def test_tree_route_rejects_silent_lexical_reranker_fallback():
+    executor, _chat, index = make_executor({
+        "commonsense": "low",
+        "temporal": "high",
+        "specificity": "high",
+        "precision": "high",
+        "ambiguity": "low",
+    })
     executor.reranker.is_cross_encoder = False
     with pytest.raises(RuntimeError, match="lexical fallback is disabled"):
         executor.execute(make_state(), {"dimensions": {"examples": []}})
@@ -532,6 +542,7 @@ def test_platform_builds_dense_index_and_executes_composite_workflow(platform_cl
                     "type": "workflow.adaptive_rag",
                     "config": {
                         "retrieval_count": 10,
+                        "minimum_dense_score": 0.0,
                         "minimum_evidence_score": 0.0,
                         "allow_lexical_fallback": True,
                         "dimensions": {"examples": [], "max_retries": 1},

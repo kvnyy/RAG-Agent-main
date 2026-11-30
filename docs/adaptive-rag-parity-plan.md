@@ -7,9 +7,9 @@
 目标不是复现 Wikipedia 实验数值，而是把方法接入当前平台：聊天与五维预测通过 OpenAI 兼容 API，垂直领域文档自行切分并构建稠密向量索引，单跳与多跳共享同一套文档版本和权限范围。
 
 - 保留 `Simple / BM25-Retrieval / Tree-Retrieval` 三个原始路由标签，便于实验轨迹和评估数据兼容。
-- `BM25-Retrieval` 只是标签，实际执行“多策略改写 + 纯稠密召回 + BGE 重排”。
+- `BM25-Retrieval` 只是标签，实际执行“多策略改写 + 纯稠密召回 + dense score 筛选”。
 - 旧 `standard_v1 / router_hybrid_v1` 可继续服务历史配置，但不属于新 AdaptiveRAG 执行链。
-- 不允许静默退回词法重排。只有离线测试显式设置 `allow_lexical_fallback=true` 才能使用测试替身。
+- 单跳不调用重排器；Tree 不允许静默退回词法重排。只有离线测试显式设置 `allow_lexical_fallback=true` 才能使用测试替身。
 
 ## 2. 索引阶段
 
@@ -67,8 +67,8 @@ Simple 优先级最高，`ambiguity` 参与 Tree 的 high 计数。JSON 解析�
  -> 多策略查询改写
  -> 每个查询执行稠密向量召回
  -> 按 chunk 合并去重并保留来源查询
- -> 原问题 + chunk 经 BGE CrossEncoder 重排
- -> 最低证据分过滤与 Top-K
+ -> 按 dense score 排序
+ -> 最低稠密相似度过滤与 Top-K
  -> 去噪指令 + 第一个领域 demo + 文档 + 问题
  -> LLM 单次生成
  -> retrieve_answer()
@@ -88,11 +88,11 @@ Simple 优先级最高，`ambiguity` 参与 Tree 的 high 计数。JSON 解析�
 | 参数 | 默认值 | 含义 |
 |---|---:|---|
 | top_k_per_query | 10 | 每条改写查询的稠密候选数 |
-| retrieval_count | 8 | BGE 重排和阈值过滤后最多保留的文档数 |
+| retrieval_count | 8 | dense score 阈值过滤后最多保留的文档数 |
 | max_citations | 6 | 进入 Prompt 和引用列表的最大文档数 |
-| minimum_evidence_score | 0.6 | 低于该分的 chunk 不进入 Prompt/引用 |
+| minimum_dense_score | 0.6 | 低于该稠密相似度的 chunk 不进入单跳 Prompt/引用 |
 
-BGE 原始输出是 logits。实现使用 sigmoid 将其转为 `[0,1]`，使 `0.6` 阈值具有统一含义。去噪不是额外的词法过滤器，而是 Prompt 指令和少样本示例：文档有用时说明依据，无用时忽略文档并依靠模型知识，且不得伪造文档支持。
+dense score 是向量检索的相似度，不是 CrossEncoder 概率。`0.6` 是垂直领域的工程初始值，正式质量结论仍需用独立标注集校准，不能与 Tree 的 `minimum_evidence_score` 混用。去噪不是额外的词法过滤器，而是 Prompt 指令和少样本示例：文档有用时说明依据，无用时忽略文档并依靠模型知识，且不得伪造文档支持。
 
 ### 4.3 多跳：Tree-Retrieval / MCTS-SE
 
@@ -143,7 +143,7 @@ backend/app/infrastructure/
 
 1. 配置真实聊天模型，确认五维预测能稳定输出 JSON。
 2. 配置独立的 Embedding `base_url / API Key / model / dimensions`，不能默认聊天端点一定支持 Embedding。
-3. 配置 `BAAI/bge-reranker-large` 或确认的等价 CrossEncoder，安装 `torch + transformers`。
+3. 为 Tree 配置 `BAAI/bge-reranker-large` 或确认的等价 CrossEncoder，安装 `torch + transformers`；单跳无此依赖。
 4. 按 300/50 从原文重新切分目标文档，构建并激活新向量索引。
 5. 配置检索参数和领域 ICL/demo，激活 `adaptive_rag_domain_v1` 的派生版本。
 6. 先在独立人工标注集评估，再替换当前业务工作流。
@@ -171,4 +171,4 @@ cd frontend-react
 pnpm build
 ```
 
-重点回归：32 种维度组合、Simple 零检索、多查询 chunk 去重、低分证据不进入 Prompt、未配置 CrossEncoder 明确失败、`search_dense()` 不调用稀疏/RRF、Tree 保持 MCTS-SE、Embedding 构建与查询配置一致。
+重点回归：32 种维度组合、Simple 零检索、多查询 chunk 去重、单跳低 dense score 证据不进入 Prompt 且不调用重排器、Tree 未配置 CrossEncoder 明确失败、`search_dense()` 不调用稀疏/RRF、Tree 保持 MCTS-SE、Embedding 构建与查询配置一致。

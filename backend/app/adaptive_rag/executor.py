@@ -69,11 +69,11 @@ class AdaptiveRagExecutor:
             state.citations = []
             state.context = ""
         else:
-            reranker = self._resolve_reranker(config)
-            self._require_cross_encoder(reranker, config)
             if route == BM25_RETRIEVAL:
-                self._execute_single_hop(state, config, model, question, reranker)
+                self._execute_single_hop(state, config, model, question)
             elif route == TREE_RETRIEVAL:
+                reranker = self._resolve_reranker(config)
+                self._require_cross_encoder(reranker, config)
                 self._execute_tree(state, config, model, question, reranker)
             else:  # defensive: apply_rules is total.
                 raise ValueError(f"Unsupported AdaptiveRAG route: {route}")
@@ -133,7 +133,6 @@ class AdaptiveRagExecutor:
         config: dict[str, Any],
         model: ApiLanguageModel,
         question: str,
-        reranker,
     ) -> None:
         rewritten_queries, rewrite_trace = MultiStrategyQueryRewriter(model).rewrite(question)
         candidates = self.retriever.search_many(
@@ -142,9 +141,12 @@ class AdaptiveRagExecutor:
             state.request.workspace_id,
             top_k_per_query=int(config.get("top_k_per_query", 10)),
         )
-        reranked = self._rerank(question, candidates, config, reranker)
+        minimum = float(config.get("minimum_dense_score", 0.6))
+        top_k = int(config.get("retrieval_count", 8))
+        ranked = sorted(candidates, key=lambda item: item.score, reverse=True)
+        retained = [item for item in ranked if item.score >= minimum][:top_k]
         max_citations = int(config.get("max_citations", 6))
-        evidence = reranked[:max_citations]
+        evidence = retained[:max_citations]
         state.evidence = evidence
         state.retrieval_rounds = len(rewritten_queries)
         state.context = documents_text(evidence)
@@ -153,10 +155,11 @@ class AdaptiveRagExecutor:
             {
                 "query_rewrite": rewrite_trace,
                 "candidate_count": len(candidates),
-                "reranked_count": len(reranked),
+                "retained_count": len(retained),
                 "citation_count": len(evidence),
                 "retrieval_mode": "dense_only_multi_query",
-                "minimum_evidence_score": float(config.get("minimum_evidence_score", 0.6)),
+                "ranking_mode": "dense_score",
+                "minimum_dense_score": minimum,
             }
         )
         demos = config.get("demos", [])

@@ -26,7 +26,6 @@ import {
   Space,
   Spin,
   Tag,
-  Timeline,
   Tooltip,
   Typography,
   Upload,
@@ -36,6 +35,7 @@ import dayjs from "dayjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { RouteBadge, RunTrace } from "../components/RunRoute";
 import {
   buildIndex,
   createChatRun,
@@ -581,6 +581,7 @@ export function ChatPage() {
                           <span className="model-name">{item.modelName}</span>
                         </Tooltip>
                       )}
+                      <RouteBadge stages={item.stages} />
                       {item.status === "streaming" && <Tag color="processing">生成中</Tag>}
                       {item.status === "done" && (
                         <Tag color="success" icon={<CheckCircleOutlined />}>
@@ -643,18 +644,7 @@ export function ChatPage() {
                             {
                               key: "trace",
                               label: "运行轨迹",
-                              children: (
-                                <Timeline
-                                  items={item.stages?.map((stage) => ({
-                                    children: (
-                                      <Space>
-                                        <span>{String(stage.stage ?? "stage")}</span>
-                                        <Tag bordered={false}>{String(stage.status ?? "completed")}</Tag>
-                                      </Space>
-                                    ),
-                                  }))}
-                                />
-                              ),
+                              children: <RunTrace stages={item.stages ?? []} />,
                             },
                           ]}
                         />

@@ -745,9 +745,165 @@ textarea {
 
 .answer-actions {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 2px;
+}
+
+.answer-actions .ant-collapse {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.answer-actions > .ant-btn {
+  margin-left: auto;
+}
+
+.route-badge {
+  margin-inline-end: 0;
+}
+
+.run-trace {
+  width: 100%;
+  max-width: 760px;
+  padding: 4px 0 8px;
+}
+
+.run-route-result {
+  margin: 4px 0 20px;
+  padding: 14px 16px;
+  border: 1px solid #dce8e5;
+  border-left: 3px solid #0f766e;
+  border-radius: 6px;
+  background: #f8fbfa;
+}
+
+.run-route-result.is-tree {
+  border-left-color: #7c68a6;
+  background: #faf9fc;
+}
+
+.run-route-result.is-single {
+  border-left-color: #168a9c;
+  background: #f7fbfc;
+}
+
+.run-route-heading,
+.run-route-heading > span,
+.run-trace-stage > div {
+  display: flex;
+  align-items: center;
+}
+
+.run-route-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.run-route-heading > span {
+  gap: 6px;
+  color: #294b4c;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.run-route-heading .ant-tag {
+  margin-inline-end: 0;
+}
+
+.run-route-legacy {
+  margin-top: 10px;
+  color: #6d6478;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.run-route-legacy code,
+.run-trace-stage code {
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+.run-route-rule,
+.run-route-description {
+  margin: 10px 0 0;
+  color: #455d60;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.run-route-dimensions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.run-route-dimensions > div {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #e2eae8;
+  background: #fff;
+}
+
+.run-route-dimensions span {
+  display: block;
+  overflow: hidden;
+  margin-bottom: 5px;
+  color: #738588;
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-route-dimensions .ant-tag {
+  margin-inline-end: 0;
+  font-size: 10px;
+}
+
+.run-route-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid #e2eae8;
+}
+
+.run-route-facts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.run-route-facts dt {
+  color: #738588;
+  font-size: 10px;
+}
+
+.run-route-facts dd {
+  margin: 0;
+  color: #263f42;
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.run-trace-stage > div {
+  gap: 8px;
+}
+
+.run-trace-stage > code {
+  color: #829390;
+  font-size: 10px;
+}
+
+.run-trace-stage > p {
+  margin: 4px 0 0;
+  color: #667b7e;
+  font-size: 11px;
 }
 
 .composer {
@@ -1341,7 +1497,7 @@ textarea {
 
 .adaptive-route {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-columns: 190px minmax(0, 1fr);
   gap: 10px;
   padding: 8px 0;
 }
@@ -1524,6 +1680,15 @@ textarea {
 
   .adaptive-route .ant-tag {
     justify-self: start;
+  }
+
+  .run-route-dimensions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .run-route-dimensions span {
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .app-content {

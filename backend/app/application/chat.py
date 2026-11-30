@@ -259,6 +259,10 @@ class ChatService:
                 config.setdefault("retrieval_count", retrieval.get("top_k", 8))
                 config.setdefault("max_citations", retrieval.get("max_citations", 6))
                 config.setdefault(
+                    "minimum_dense_score",
+                    retrieval.get("adaptive_minimum_dense_score", 0.6),
+                )
+                config.setdefault(
                     "minimum_evidence_score",
                     retrieval.get(
                         "adaptive_minimum_evidence_score",

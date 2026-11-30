@@ -57,7 +57,7 @@ type FormValues = Record<string, unknown>;
 const profileTypes: Array<{ key: ProfileType; label: string; hint: string }> = [
   { key: "model", label: "模型", hint: "聊天模型、端点与运行时参数" },
   { key: "index", label: "索引", hint: "解析、切分与稠密向量" },
-  { key: "retrieval", label: "检索", hint: "多查询稠密召回、BGE 重排和上下文预算" },
+  { key: "retrieval", label: "检索", hint: "多查询稠密召回、证据筛选和上下文预算" },
   { key: "workflow", label: "工作流", hint: "查看每步输入、处理逻辑、输出与参数" },
   { key: "prompt", label: "Prompt", hint: "系统约束与拒答策略" },
   { key: "domain", label: "领域包", hint: "领域能力和工具开关" },
@@ -84,6 +84,7 @@ const labels: Record<string, string> = {
   top_k: "最终保留数",
   max_context_tokens: "上下文 Token 预算",
   minimum_evidence_score: "最低证据分",
+  minimum_dense_score: "单跳最低稠密相似度",
   relative_score_ratio: "相对最高分比例",
   max_citations: "最大引用数",
   direct_answer_enabled: "Simple 路由直接回答",
@@ -142,6 +143,7 @@ const adaptiveRagStages = [
       top_k_per_query: 10,
       tree_candidate_k: 40,
       retrieval_count: 8,
+      minimum_dense_score: 0.6,
       minimum_evidence_score: 0.6,
       max_citations: 6,
       max_tokens: 1024,
@@ -706,6 +708,11 @@ function ConfigFields({
             </Form.Item>
           </Col>
           <Col xs={12} md={5}>
+            <Form.Item name="minimum_dense_score" label={labels.minimum_dense_score}>
+              <InputNumber min={0} max={1} step={0.01} className="full-width" />
+            </Form.Item>
+          </Col>
+          <Col xs={12} md={5}>
             <Form.Item name="max_citations" label={labels.max_citations}>
               <InputNumber min={1} max={30} className="full-width" />
             </Form.Item>
@@ -969,6 +976,7 @@ function defaultValues(profileType: ProfileType, capabilities?: Capabilities): F
       top_k: 8,
       max_context_tokens: 8000,
       minimum_evidence_score: 0.6,
+      minimum_dense_score: 0.6,
       max_citations: 6,
       reranker: "cross_encoder",
       reranker_model: "BAAI/bge-reranker-large",
@@ -1037,6 +1045,7 @@ function buildConfig(profileType: ProfileType, values: FormValues): Record<strin
       max_context_tokens: Number(values.max_context_tokens),
       minimum_evidence_score: Number(values.minimum_evidence_score),
       adaptive_minimum_evidence_score: Number(values.minimum_evidence_score),
+      adaptive_minimum_dense_score: Number(values.minimum_dense_score),
       max_citations: Number(values.max_citations),
       reranker: values.reranker,
       reranker_model: values.reranker_model,
@@ -1125,6 +1134,7 @@ function valuesFromProfile(profile: ConfigProfile, base: FormValues): FormValues
     Object.assign(values, config);
   } else if (profile.profile_type === "retrieval") {
     Object.assign(values, config);
+    values.minimum_dense_score = config.adaptive_minimum_dense_score ?? base.minimum_dense_score;
   } else if (profile.profile_type === "workflow") {
     const stages = workflowStagesFromProfile(profile);
     const stageTypes = stages.map((stage) => stage.type);

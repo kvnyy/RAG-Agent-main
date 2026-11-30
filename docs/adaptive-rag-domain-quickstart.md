@@ -6,7 +6,7 @@
 
 - `workflow.adaptive_rag`：五维预测、固定三路由、Simple/单跳纯稠密/Tree 生成和引用映射。
 - `DomainDenseRetriever`：多策略查询改写、逐查询稠密召回、chunk 去重和来源轨迹；不调用稀疏索引或 RRF。
-- `TransformerCrossEncoder`：加载 BGE 兼容 CrossEncoder，使用 sigmoid 将 logits 转为 `[0, 1]` 分数后进行 `0.6` 阈值过滤。
+- `TransformerCrossEncoder`：仅用于 Tree 节点 Top-3 重排和最终引用筛选；单跳不再调用重排器。
 - `ApiLanguageModel`：OpenAI 兼容 API 的多次采样、token usage 和 logprobs fallback。
 - Tree-MCTS：子问题、动作蕴含聚类、6 次答案采样、置信度、有用性奖励、2 次 MCTS、3 层终止。
 - `adaptive_rag_domain_v1`：已注册但默认停用；旧工作流保持原行为。
@@ -29,7 +29,7 @@ EMBEDDING_DIMENSIONS=1024
 EMBEDDING_API_KEY=your-embedding-key
 ```
 
-单跳和 Tree 都必须使用 CrossEncoder。未配置时会明确失败；只有离线测试可以显式设置 `allow_lexical_fallback=true`：
+单跳直接按 dense score 排序和过滤，不需要 CrossEncoder。Tree 仍必须使用 CrossEncoder，未配置时会明确失败；只有离线测试可以显式设置 `allow_lexical_fallback=true`：
 
 ```dotenv
 ADAPTIVE_RAG_RERANKER_MODEL=/path/to/bge-reranker-large
@@ -77,6 +77,7 @@ ollama pull qwen3-embedding:0.6b
       "top_k_per_query": 10,
       "tree_candidate_k": 40,
       "retrieval_count": 8,
+      "minimum_dense_score": 0.6,
       "minimum_evidence_score": 0.6,
       "max_citations": 6,
       "reranker_model": "BAAI/bge-reranker-large",
@@ -125,7 +126,7 @@ ICL examples 应来自独立训练/验证问题并经人工审核，不得来自
 
 ## 输出与观测
 
-stage trace 包含：维度预测、原始路由、改写策略和查询、候选文档数、重排阈值、Tree 每一步动作/聚类/采样/置信度/reward/terminal path、API 调用与 token usage。
+stage trace 包含：维度预测、原始路由、改写策略和查询、候选文档数、单跳 dense score 阈值、Tree 重排与每一步动作/聚类/采样/置信度/reward/terminal path、API 调用与 token usage。
 
 Tree 的答案由复合 stage 直接返回，不再进入 `generation.answer`。citation 是独立元数据，不通过额外生成追加。
 
@@ -152,6 +153,6 @@ python -m pytest tests/platform -q
 python -m compileall -q backend/app scripts/evaluate_adaptive_rag_domain.py
 ```
 
-自动化测试覆盖全部 32 种路由组合、Simple 零检索、多查询稠密召回与 chunk 去重、首个 demo、低分证据过滤、禁止词法重排静默降级、Tree 组内动作采样、6 次置信度采样、深度强制终止、MCTS 迭代、索引构建、引用、Scope 过滤和评估 CLI。
+自动化测试覆盖全部 32 种路由组合、Simple 零检索、多查询稠密召回与 chunk 去重、首个 demo、单跳 dense score 低分过滤且不调用重排器、Tree 禁止词法重排静默降级、Tree 组内动作采样、6 次置信度采样、深度强制终止、MCTS 迭代、索引构建、引用、Scope 过滤和评估 CLI。
 
 这些测试属于方法与平台回归门禁，不替代真实领域验收。正式质量结论仍需配置真实 API 与交叉编码器，并在独立、人工标注的领域测试集上运行对照组；未提供这些资源时不得声称已完成真实数据质量提升验证。
