@@ -1,25 +1,33 @@
 from __future__ import annotations
 
+import math
 from typing import Any, Sequence
 
 from ..domain.models import DocumentStatus, Evidence
-from ..domain.ports import Bm25IndexPort, RepositoryPort
+from ..domain.ports import EmbeddingResolverPort, RepositoryPort, VectorIndexPort
 from .contracts import AdaptiveRagLanguageModelPort
 
 
-class DomainBm25Retriever:
-    def __init__(self, repository: RepositoryPort, index: Bm25IndexPort):
+class DomainDenseRetriever:
+    """Dense-only retrieval. No sparse index, lexical fusion or RRF is used."""
+
+    def __init__(
+        self,
+        repository: RepositoryPort,
+        index: VectorIndexPort,
+        embedding_resolver: EmbeddingResolverPort | None = None,
+    ):
         self.repository = repository
         self.index = index
+        self.embedding_resolver = embedding_resolver
 
-    def search(self, question: str, scope: Any, workspace_id: str, top_k: int = 10) -> list[Evidence]:
-        index_ids: list[str] = []
-        allowed_versions: list[str] = []
+    def _scope(self, scope: Any, workspace_id: str) -> list[tuple[str, list[str], Any]]:
+        scoped_indexes: list[tuple[str, list[str], Any]] = []
         for kb_id in scope.all_kb_ids():
             kb = self.repository.get_knowledge_base(kb_id, workspace_id)
             if kb is None or not kb.active_index_version_id:
                 continue
-            index_ids.append(kb.active_index_version_id)
+            allowed_versions: list[str] = []
             for document in self.repository.list_documents(kb_id, workspace_id):
                 if document.status != DocumentStatus.READY:
                     continue
@@ -29,7 +37,32 @@ class DomainBm25Retriever:
                     continue
                 if document.current_version_id:
                     allowed_versions.append(document.current_version_id)
-        hits = self.index.search(question, index_ids, allowed_versions, limit=top_k)
+            embedding = None
+            if self.embedding_resolver is not None:
+                index_version = self.repository.get_index_version(kb.active_index_version_id, workspace_id)
+                profile = (
+                    self.repository.get_config_profile(index_version.profile_id, workspace_id)
+                    if index_version is not None and index_version.profile_id
+                    else None
+                )
+                embedding = self.embedding_resolver.resolve(profile)
+            if allowed_versions:
+                scoped_indexes.append((kb.active_index_version_id, allowed_versions, embedding))
+        return scoped_indexes
+
+    def search(self, query: str, scope: Any, workspace_id: str, top_k: int = 10) -> list[Evidence]:
+        hits = []
+        for index_id, allowed_versions, embedding in self._scope(scope, workspace_id):
+            hits.extend(
+                self.index.search_dense(
+                    query,
+                    [index_id],
+                    allowed_versions,
+                    limit=top_k,
+                    embedding=embedding,
+                )
+            )
+        hits = sorted(hits, key=lambda hit: float(hit["score"]), reverse=True)[:top_k]
         chunks = self.repository.get_chunks([hit["chunk_id"] for hit in hits])
         evidence: list[Evidence] = []
         for hit in hits:
@@ -49,10 +82,39 @@ class DomainBm25Retriever:
                     score=float(hit["score"]),
                     page=chunk.page,
                     section=chunk.section,
-                    metadata={**chunk.metadata, "bm25_score": float(hit["score"])},
+                    metadata={**chunk.metadata, "dense_score": float(hit["score"])},
                 )
             )
         return evidence
+
+    def search_many(
+        self,
+        rewritten_queries: Sequence[tuple[str, str]],
+        scope: Any,
+        workspace_id: str,
+        *,
+        top_k_per_query: int = 10,
+    ) -> list[Evidence]:
+        unique: dict[str, Evidence] = {}
+        for strategy, query in rewritten_queries:
+            for item in self.search(query, scope, workspace_id, top_k=top_k_per_query):
+                source = {"strategy": strategy, "query": query, "dense_score": item.score}
+                previous = unique.get(item.chunk_id)
+                if previous is None:
+                    item.metadata = {**item.metadata, "source_queries": [source]}
+                    unique[item.chunk_id] = item
+                    continue
+                previous.metadata["source_queries"] = [
+                    *previous.metadata.get("source_queries", []),
+                    source,
+                ]
+                if item.score > previous.score:
+                    item.metadata = {
+                        **item.metadata,
+                        "source_queries": previous.metadata["source_queries"],
+                    }
+                    unique[item.chunk_id] = item
+        return list(unique.values())
 
 
 class ApiEntailmentJudge:
@@ -80,7 +142,8 @@ class ApiEntailmentJudge:
 
 
 class TransformerCrossEncoder:
-    """Optional local cross-encoder; loaded lazily only for Tree requests."""
+    is_cross_encoder = True
+    """BGE-compatible local cross-encoder, loaded lazily on first retrieval request."""
 
     def __init__(self, model_path: str, device: str = "cpu", max_length: int = 512):
         self.model_path = model_path
@@ -111,5 +174,10 @@ class TransformerCrossEncoder:
                 pairs, padding=True, truncation=True, max_length=self.max_length, return_tensors="pt"
             ).to(self.device)
             logits = self._model(**inputs, return_dict=True).logits.view(-1).float().cpu()
-        return [float(item) for item in logits]
+        return [sigmoid_score(item) for item in logits]
+
+
+def sigmoid_score(value: float) -> float:
+    bounded = max(-60.0, min(60.0, float(value)))
+    return 1.0 / (1.0 + math.exp(-bounded))
 

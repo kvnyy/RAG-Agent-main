@@ -13,6 +13,10 @@ from .embeddings import HashEmbedding, lexical_tokens, sparse_vector
 
 
 def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    if len(left) != len(right):
+        raise ValueError(
+            f"查询向量与索引向量维度不一致（{len(left)} != {len(right)}），请使用相同 Embedding 配置重建索引。"
+        )
     numerator = sum(a * b for a, b in zip(left, right, strict=False))
     l_norm = math.sqrt(sum(a * a for a in left)) or 1.0
     r_norm = math.sqrt(sum(b * b for b in right)) or 1.0
@@ -66,6 +70,36 @@ class MemoryVectorIndex:
             }
             self._save()
 
+    def search_dense(
+        self,
+        query: str,
+        index_version_ids: Sequence[str],
+        document_version_ids: Sequence[str],
+        limit: int = 30,
+        embedding=None,
+    ) -> list[dict[str, Any]]:
+        if not index_version_ids or not document_version_ids:
+            return []
+        allowed_versions = set(index_version_ids)
+        allowed_docs = set(document_version_ids)
+        candidates = [
+            record
+            for record in self.records.values()
+            if record.get("index_version_id") in allowed_versions
+            and record.get("document_version_id") in allowed_docs
+        ]
+        embedder = embedding or self.embedding
+        query_dense = embedder.embed_query(query)
+        ranked = sorted(
+            (
+                (str(item["chunk_id"]), _cosine(query_dense, item["dense_vector"]))
+                for item in candidates
+            ),
+            key=lambda item: item[1],
+            reverse=True,
+        )[: max(0, limit)]
+        return [{"chunk_id": chunk_id, "score": float(score)} for chunk_id, score in ranked]
+
     def search(
         self,
         query: str,
@@ -110,8 +144,7 @@ class MemoryVectorIndex:
         try:
             with open(self.persist_path, encoding="utf-8") as handle:
                 payload = json.load(handle)
-            if payload.get("dimensions") == self.dimensions:
-                self.records = payload.get("records", {})
+            self.records = payload.get("records", {})
         except Exception:
             self.records = {}
 
@@ -252,6 +285,47 @@ class QdrantVectorIndex:
             ),
             wait=True,
         )
+
+    def search_dense(
+        self,
+        query: str,
+        index_version_ids: Sequence[str],
+        document_version_ids: Sequence[str],
+        limit: int = 30,
+        embedding=None,
+    ) -> list[dict[str, Any]]:
+        models = self._models()
+        if not index_version_ids or not document_version_ids:
+            return []
+        embedder = embedding or self.embedding
+        dense = embedder.embed_query(query)
+        query_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="index_version_id",
+                    match=models.MatchAny(any=list(index_version_ids)),
+                ),
+                models.FieldCondition(
+                    key="document_version_id",
+                    match=models.MatchAny(any=list(document_version_ids)),
+                ),
+            ]
+        )
+        response = self._get_client().query_points(
+            collection_name=self.collection,
+            query=dense,
+            using="dense",
+            query_filter=query_filter,
+            limit=limit,
+            with_payload=True,
+        )
+        return [
+            {
+                "chunk_id": str(point.payload.get("chunk_id", point.id)),
+                "score": float(point.score or 0.0),
+            }
+            for point in response.points
+        ]
 
     def search(
         self,

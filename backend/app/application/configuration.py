@@ -211,8 +211,7 @@ class ConfigService:
                 "embedding_backend": settings.embedding_backend,
                 "embedding_model": settings.embedding_model,
                 "embedding_dimensions": settings.embedding_dimensions,
-                "sparse_encoder": "lexical_hash",
-                "reranker": settings.reranker_backend,
+                "embedding_base_url": settings.embedding_base_url,
             },
             True,
         )
@@ -220,14 +219,15 @@ class ConfigService:
             "retrieval",
             "default",
             {
-                "candidate_k": 30,
+                "top_k_per_query": 10,
+                "tree_candidate_k": 40,
                 "top_k": 8,
-                "fusion": "rrf",
-                "rrf_k": 60,
-                "max_context_tokens": 6000,
+                "max_context_tokens": 8000,
                 "minimum_evidence_score": 0.18,
-                "relative_score_ratio": 0.55,
+                "adaptive_minimum_evidence_score": 0.6,
                 "max_citations": 6,
+                "reranker": "cross_encoder",
+                "reranker_model": settings.adaptive_rag_reranker_model,
             },
             True,
         )
@@ -307,7 +307,11 @@ class ConfigService:
                     {
                         "type": "workflow.adaptive_rag",
                         "config": {
-                            "retrieval_count": 10,
+                            "top_k_per_query": 10,
+                            "tree_candidate_k": 40,
+                            "retrieval_count": 8,
+                            "minimum_evidence_score": 0.6,
+                            "max_citations": 6,
                             "max_tokens": 1024,
                             "api_logprobs": True,
                             "dimensions": {

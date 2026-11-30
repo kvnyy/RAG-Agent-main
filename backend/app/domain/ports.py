@@ -99,6 +99,10 @@ class EmbeddingPort(Protocol):
     def embed_query(self, query: str) -> list[float]: ...
 
 
+class EmbeddingResolverPort(Protocol):
+    def resolve(self, profile: ConfigProfile | None) -> EmbeddingPort: ...
+
+
 class RerankerPort(Protocol):
     def score(self, query: str, texts: Sequence[str]) -> list[float]: ...
 
@@ -118,6 +122,14 @@ class VectorIndexPort(Protocol):
         index_version_ids: Sequence[str],
         document_version_ids: Sequence[str],
         limit: int = 30,
+    ) -> list[dict[str, Any]]: ...
+    def search_dense(
+        self,
+        query: str,
+        index_version_ids: Sequence[str],
+        document_version_ids: Sequence[str],
+        limit: int = 30,
+        embedding: EmbeddingPort | None = None,
     ) -> list[dict[str, Any]]: ...
     def health(self) -> bool: ...
 

@@ -4,8 +4,9 @@
 
 ## 已实现
 
-- `workflow.adaptive_rag`：五维预测、固定三路由、Simple/BM25/Tree 生成和引用映射。
-- `PersistentBm25Index`：索引版本化 BM25/Okapi 倒排资产，新建索引版本时自动构建并持久化。
+- `workflow.adaptive_rag`：五维预测、固定三路由、Simple/单跳纯稠密/Tree 生成和引用映射。
+- `DomainDenseRetriever`：多策略查询改写、逐查询稠密召回、chunk 去重和来源轨迹；不调用稀疏索引或 RRF。
+- `TransformerCrossEncoder`：加载 BGE 兼容 CrossEncoder，使用 sigmoid 将 logits 转为 `[0, 1]` 分数后进行 `0.6` 阈值过滤。
 - `ApiLanguageModel`：OpenAI 兼容 API 的多次采样、token usage 和 logprobs fallback。
 - Tree-MCTS：子问题、动作蕴含聚类、6 次答案采样、置信度、有用性奖励、2 次 MCTS、3 层终止。
 - `adaptive_rag_domain_v1`：已注册但默认停用；旧工作流保持原行为。
@@ -21,10 +22,14 @@ CHAT_BACKEND=openai_compatible
 CHAT_BASE_URL=https://your-endpoint/v1
 CHAT_MODEL=your-model
 CHAT_API_KEY=your-key
-BM25_PERSIST_PATH=./data/domain_bm25.json
+EMBEDDING_BACKEND=openai
+EMBEDDING_BASE_URL=https://your-embedding-endpoint/v1
+EMBEDDING_MODEL=qwen3-embedding:0.6b
+EMBEDDING_DIMENSIONS=1024
+EMBEDDING_API_KEY=your-embedding-key
 ```
 
-Tree 默认在开发环境使用 lexical reranker fallback。正式方法评估应配置交叉编码器：
+单跳和 Tree 都必须使用 CrossEncoder。未配置时会明确失败；只有离线测试可以显式设置 `allow_lexical_fallback=true`：
 
 ```dotenv
 ADAPTIVE_RAG_RERANKER_MODEL=/path/to/bge-reranker-large
@@ -32,11 +37,32 @@ ADAPTIVE_RAG_RERANKER_DEVICE=cpu
 # 需要可选依赖 torch + transformers
 ```
 
+在当前 `adaptive-rag` 环境中可安装：
+
+```powershell
+D:\env-manage\anaconda3\envs\adaptive-rag\python.exe -m pip install -r backend\requirements-adaptive-rag.txt
+```
+
+### 本机已验证的 OpenAI 兼容 Embedding
+
+可以使用 Ollama 提供 Qwen3-Embedding-0.6B，无需把 DeepSeek 聊天端点误用作 Embedding：
+
+```powershell
+ollama pull qwen3-embedding:0.6b
+# 如果 11434 端口没有服务，单独运行：ollama serve
+```
+
+索引配置为 `embedding_backend=openai`、`embedding_base_url=http://127.0.0.1:11434/v1`、`embedding_model=qwen3-embedding:0.6b`、`embedding_dimensions=1024`，本地 API Key 可设为 `ollama`。该模型在本机已实测返回 1024 维向量；更换 Embedding 后必须新建并激活索引版本。
+
+旧版 BGE-M3 可继续使用 `embedding_model=bge-m3` 和 1024 维作为回滚方案。回滚时重新激活原 BGE-M3 索引版本及对应索引配置，不能将 Qwen3 和 BGE-M3 的向量混在同一索引中。
+
 ## 索引
 
-新上传文档后正常调用 `POST /api/v1/knowledge-bases/{kb_id}/index-builds`。BM25 与向量索引使用同一个 index version 和 document version scope。
+索引只执行“文档解析 → 文本切分 → Embedding → 向量库”。新上传文档后正常调用 `POST /api/v1/knowledge-bases/{kb_id}/index-builds`。
 
-**升级前已存在的索引没有 BM25 资产，必须重新构建索引版本。** 回滚会重新使用旧 index version 对应的 BM25 资产。
+索引配置保存于 index profile，构建和查询都使用该索引版本绑定的 Embedding。推荐 `chunk_size=300`、`chunk_overlap=50`、`qwen3-embedding:0.6b`、1024 维。修改切分参数后需要基于原文重新解析/切分文档，再构建并激活新索引；只重建向量不会修改旧 chunk。
+
+`BM25-Retrieval` 仅作为原实验路由标签保留，实际单跳执行纯稠密检索。历史标准工作流使用的 BM25/RRF 资产与新 AdaptiveRAG 执行链无关。
 
 ## 工作流配置示例
 
@@ -48,7 +74,12 @@ ADAPTIVE_RAG_RERANKER_DEVICE=cpu
   "stages": [{
     "type": "workflow.adaptive_rag",
     "config": {
-      "retrieval_count": 10,
+      "top_k_per_query": 10,
+      "tree_candidate_k": 40,
+      "retrieval_count": 8,
+      "minimum_evidence_score": 0.6,
+      "max_citations": 6,
+      "reranker_model": "BAAI/bge-reranker-large",
       "max_tokens": 1024,
       "dimensions": {
         "num_shots": 3,
@@ -94,7 +125,7 @@ ICL examples 应来自独立训练/验证问题并经人工审核，不得来自
 
 ## 输出与观测
 
-stage trace 包含：维度预测、原始路由、候选文档数、Tree 每一步动作/聚类/采样/置信度/reward/terminal path、API 调用与 token usage。
+stage trace 包含：维度预测、原始路由、改写策略和查询、候选文档数、重排阈值、Tree 每一步动作/聚类/采样/置信度/reward/terminal path、API 调用与 token usage。
 
 Tree 的答案由复合 stage 直接返回，不再进入 `generation.answer`。citation 是独立元数据，不通过额外生成追加。
 
@@ -121,6 +152,6 @@ python -m pytest tests/platform -q
 python -m compileall -q backend/app scripts/evaluate_adaptive_rag_domain.py
 ```
 
-自动化测试覆盖全部 32 种路由组合、Simple 零检索、BM25 首个 demo 与单次生成、Tree 组内动作采样、6 次置信度采样、深度强制终止、MCTS 迭代、索引构建、引用、Scope 过滤和评估 CLI。
+自动化测试覆盖全部 32 种路由组合、Simple 零检索、多查询稠密召回与 chunk 去重、首个 demo、低分证据过滤、禁止词法重排静默降级、Tree 组内动作采样、6 次置信度采样、深度强制终止、MCTS 迭代、索引构建、引用、Scope 过滤和评估 CLI。
 
 这些测试属于方法与平台回归门禁，不替代真实领域验收。正式质量结论仍需配置真实 API 与交叉编码器，并在独立、人工标注的领域测试集上运行对照组；未提供这些资源时不得声称已完成真实数据质量提升验证。

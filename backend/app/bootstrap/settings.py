@@ -33,6 +33,8 @@ class Settings:
     embedding_backend: str = ""
     embedding_model: str = ""
     embedding_dimensions: int = 0
+    embedding_base_url: str = ""
+    embedding_api_key: str = ""
     chat_backend: str = ""
     chat_base_url: str = ""
     chat_model: str = ""
@@ -92,6 +94,8 @@ class Settings:
             embedding_backend=os.getenv("EMBEDDING_BACKEND", "hash"),
             embedding_model=os.getenv("EMBEDDING_MODEL", ""),
             embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "384")),
+            embedding_base_url=os.getenv("EMBEDDING_BASE_URL", ""),
+            embedding_api_key=os.getenv("EMBEDDING_API_KEY", ""),
             chat_backend=os.getenv("CHAT_BACKEND", "extractive"),
             chat_base_url=os.getenv("CHAT_BASE_URL", "https://api.deepseek.com"),
             chat_model=os.getenv("CHAT_MODEL", "deepseek-chat"),

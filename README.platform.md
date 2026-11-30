@@ -11,7 +11,7 @@
 - 配置中心：模型、索引、检索、工作流、Prompt 与领域包档案的版本化和激活。
 - 可扩展 RAG：查询改写、问题分类、稠密+稀疏检索、RRF、重排、引用校验。
 - 高级检索示例：`router_hybrid_v1` 工作流，受深度、分支和调用次数约束的多跳证据检索。
-- Adaptive RAG：按 Simple、BM25-Retrieval、Tree-Retrieval 自动选择直接回答、单跳检索或
+- AdaptiveRAG：按 Simple、BM25-Retrieval（兼容标签，实际为纯稠密单跳）、Tree-Retrieval 自动选择直接回答、多查询稠密检索或
   MCTS 风格证据树检索。
 - DDD 分层：API、应用服务、领域、基础设施，以及通过 entry point 注册的插件。
 - 企业治理：OIDC BFF、CSRF、角色鉴权、工作区隔离、配置密钥加密、审计和 Trace。

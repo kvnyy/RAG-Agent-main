@@ -56,8 +56,8 @@ type FormValues = Record<string, unknown>;
 
 const profileTypes: Array<{ key: ProfileType; label: string; hint: string }> = [
   { key: "model", label: "模型", hint: "聊天模型、端点与运行时参数" },
-  { key: "index", label: "索引", hint: "解析、切分、向量与重排算法" },
-  { key: "retrieval", label: "检索", hint: "召回、融合和上下文预算" },
+  { key: "index", label: "索引", hint: "解析、切分与稠密向量" },
+  { key: "retrieval", label: "检索", hint: "多查询稠密召回、BGE 重排和上下文预算" },
   { key: "workflow", label: "工作流", hint: "查看每步输入、处理逻辑、输出与参数" },
   { key: "prompt", label: "Prompt", hint: "系统约束与拒答策略" },
   { key: "domain", label: "领域包", hint: "领域能力和工具开关" },
@@ -75,12 +75,13 @@ const labels: Record<string, string> = {
   embedding_backend: "Embedding 后端",
   embedding_model: "Embedding 模型",
   embedding_dimensions: "向量维度",
-  sparse_encoder: "稀疏编码器",
+  embedding_base_url: "Embedding 服务地址",
   reranker: "重排器",
-  candidate_k: "候选召回数",
+  reranker_model: "重排模型",
+  candidate_k: "旧工作流候选数",
+  top_k_per_query: "每个改写查询召回数",
+  tree_candidate_k: "Tree 候选文档数",
   top_k: "最终保留数",
-  fusion: "融合算法",
-  rrf_k: "RRF 常数",
   max_context_tokens: "上下文 Token 预算",
   minimum_evidence_score: "最低证据分",
   relative_score_ratio: "相对最高分比例",
@@ -134,6 +135,20 @@ const routerStages = [
   { type: "validation.citation", config: {} },
 ];
 
+const adaptiveRagStages = [
+  {
+    type: "workflow.adaptive_rag",
+    config: {
+      top_k_per_query: 10,
+      tree_candidate_k: 40,
+      retrieval_count: 8,
+      minimum_evidence_score: 0.6,
+      max_citations: 6,
+      max_tokens: 1024,
+    },
+  },
+];
+
 export function ConfigPage() {
   const queryClient = useQueryClient();
   const [notice, contextHolder] = message.useMessage();
@@ -144,6 +159,7 @@ export function ConfigPage() {
   const [form] = Form.useForm();
   const workflowTemplate = Form.useWatch("workflow_template", form);
   const workflowStages = Form.useWatch("workflow_stages", form);
+  const embeddingBackend = Form.useWatch("embedding_backend", form);
 
   const profiles = useQuery({
     queryKey: ["config-profiles", activeType],
@@ -160,10 +176,13 @@ export function ConfigPage() {
   const createMutation = useMutation({
     mutationFn: (values: FormValues) => {
       const config = buildConfig(activeType, values);
-      const secrets: Record<string, string> =
-        activeType === "model" && values.api_key
-          ? { api_key: String(values.api_key) }
-          : {};
+      const secrets: Record<string, string> = values.api_key
+        ? activeType === "index"
+          ? { embedding_api_key: String(values.api_key) }
+          : activeType === "model"
+            ? { api_key: String(values.api_key) }
+            : {}
+        : {};
       if (editingProfile) {
         return updateConfigProfile(editingProfile.id, {
           config,
@@ -460,6 +479,7 @@ export function ConfigPage() {
           <ConfigFields
             profileType={activeType}
             capabilities={capabilities.data}
+            embeddingBackend={String(embeddingBackend ?? "openai")}
             workflowTemplate={String(workflowTemplate ?? "standard_v1")}
             workflowStages={Array.isArray(workflowStages) ? workflowStages.map(String) : []}
           />
@@ -504,11 +524,13 @@ export function ConfigPage() {
 function ConfigFields({
   profileType,
   capabilities,
+  embeddingBackend,
   workflowTemplate,
   workflowStages,
 }: {
   profileType: ProfileType;
   capabilities?: Capabilities;
+  embeddingBackend: string;
   workflowTemplate: string;
   workflowStages: string[];
 }) {
@@ -603,8 +625,12 @@ function ConfigFields({
             </Form.Item>
           </Col>
           <Col xs={24} md={10}>
-            <Form.Item name="embedding_model" label={labels.embedding_model}>
-              <Input placeholder="text-embedding-3-small" />
+            <Form.Item
+              name="embedding_model"
+              label={labels.embedding_model}
+              rules={[{ required: embeddingBackend !== "hash" }]}
+            >
+              <Input placeholder="BAAI/bge-m3" />
             </Form.Item>
           </Col>
           <Col xs={12} md={7}>
@@ -613,23 +639,25 @@ function ConfigFields({
             </Form.Item>
           </Col>
         </Row>
-        <Row gutter={16}>
-          <Col xs={24} md={12}>
-            <Form.Item name="sparse_encoder" label={labels.sparse_encoder}>
-              <Select options={[{ value: "lexical_hash", label: "中文词法稀疏向量" }]} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={12}>
-            <Form.Item name="reranker" label={labels.reranker}>
-              <Select
-                options={[
-                  { value: "lexical", label: "词法相关性重排" },
-                  { value: "cross_encoder", label: "CrossEncoder 重排" },
-                ]}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
+        {["openai", "compatible", "openai_compatible"].includes(String(embeddingBackend)) && (
+          <Row gutter={16}>
+            <Col xs={24} md={14}>
+              <Form.Item
+                name="embedding_base_url"
+                label={labels.embedding_base_url}
+                rules={[{ required: true, message: "请输入 Embedding 服务地址" }]}
+                extra="必须与聊天模型端点分开确认；并非所有聊天 API 都提供 Embedding。"
+              >
+                <Input placeholder="https://api.example.com/v1" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={10}>
+              <Form.Item name="api_key" label="Embedding API Key" extra="加密保存，前端不会回显。">
+                <Input.Password autoComplete="new-password" />
+              </Form.Item>
+            </Col>
+          </Row>
+        )}
       </>
     );
   }
@@ -639,8 +667,13 @@ function ConfigFields({
       <>
         <Row gutter={16}>
           <Col xs={12} md={6}>
-            <Form.Item name="candidate_k" label={labels.candidate_k}>
+            <Form.Item name="top_k_per_query" label={labels.top_k_per_query}>
               <InputNumber min={1} max={500} className="full-width" />
+            </Form.Item>
+          </Col>
+          <Col xs={12} md={6}>
+            <Form.Item name="tree_candidate_k" label={labels.tree_candidate_k}>
+              <InputNumber min={3} max={200} className="full-width" />
             </Form.Item>
           </Col>
           <Col xs={12} md={6}>
@@ -648,14 +681,16 @@ function ConfigFields({
               <InputNumber min={1} max={100} className="full-width" />
             </Form.Item>
           </Col>
-          <Col xs={12} md={6}>
-            <Form.Item name="fusion" label={labels.fusion}>
-              <Select options={[{ value: "rrf", label: "RRF 倒数排名融合" }]} />
+        </Row>
+        <Row gutter={16}>
+          <Col xs={24} md={8}>
+            <Form.Item name="reranker" label={labels.reranker}>
+              <Select options={[{ value: "cross_encoder", label: "BGE CrossEncoder" }]} />
             </Form.Item>
           </Col>
-          <Col xs={12} md={6}>
-            <Form.Item name="rrf_k" label={labels.rrf_k}>
-              <InputNumber min={1} max={200} className="full-width" />
+          <Col xs={24} md={16}>
+            <Form.Item name="reranker_model" label={labels.reranker_model} rules={[{ required: true }]}>
+              <Input placeholder="BAAI/bge-reranker-large" />
             </Form.Item>
           </Col>
         </Row>
@@ -671,11 +706,6 @@ function ConfigFields({
             </Form.Item>
           </Col>
           <Col xs={12} md={5}>
-            <Form.Item name="relative_score_ratio" label={labels.relative_score_ratio}>
-              <InputNumber min={0} max={1} step={0.05} className="full-width" />
-            </Form.Item>
-          </Col>
-          <Col xs={12} md={6}>
             <Form.Item name="max_citations" label={labels.max_citations}>
               <InputNumber min={1} max={30} className="full-width" />
             </Form.Item>
@@ -693,19 +723,22 @@ function ConfigFields({
             block
             options={[
               { value: "standard_v1", label: "标准 RAG" },
-              { value: "router_hybrid_v1", label: "Adaptive RAG" },
+              { value: "adaptive_rag_domain_v1", label: "五维 AdaptiveRAG" },
+              { value: "router_hybrid_v1", label: "旧规则多路 RAG" },
               { value: "custom", label: "自定义阶段" },
             ]}
           />
         </Form.Item>
-        <Form.Item
-          name="direct_answer_enabled"
-          label={labels.direct_answer_enabled}
-          valuePropName="checked"
-          extra="仅用于问候、产品能力等 Simple 问题；本地摘要模型会自动回退单次检索。"
-        >
-          <Switch />
-        </Form.Item>
+        {workflowTemplate !== "adaptive_rag_domain_v1" && (
+          <Form.Item
+            name="direct_answer_enabled"
+            label={labels.direct_answer_enabled}
+            valuePropName="checked"
+            extra="仅用于旧规则工作流；五维 AdaptiveRAG 由 commonsense 与 ambiguity 决定 Simple。"
+          >
+            <Switch />
+          </Form.Item>
+        )}
         {workflowTemplate === "custom" && (
           <Form.Item
             name="workflow_stages"
@@ -716,21 +749,25 @@ function ConfigFields({
           </Form.Item>
         )}
         <Row gutter={16}>
-          <Col xs={12} md={6}>
-            <Form.Item name="candidate_k" label={labels.candidate_k}>
-              <InputNumber min={1} max={200} className="full-width" />
-            </Form.Item>
-          </Col>
+          {workflowTemplate !== "adaptive_rag_domain_v1" && (
+            <Col xs={12} md={6}>
+              <Form.Item name="candidate_k" label={labels.candidate_k}>
+                <InputNumber min={1} max={200} className="full-width" />
+              </Form.Item>
+            </Col>
+          )}
           <Col xs={12} md={6}>
             <Form.Item name="top_k" label={labels.top_k}>
               <InputNumber min={1} max={50} className="full-width" />
             </Form.Item>
           </Col>
-          <Col xs={12} md={6}>
-            <Form.Item name="max_context_tokens" label={labels.max_context_tokens}>
-              <InputNumber min={500} max={50000} className="full-width" />
-            </Form.Item>
-          </Col>
+          {workflowTemplate !== "adaptive_rag_domain_v1" && (
+            <Col xs={12} md={6}>
+              <Form.Item name="max_context_tokens" label={labels.max_context_tokens}>
+                <InputNumber min={500} max={50000} className="full-width" />
+              </Form.Item>
+            </Col>
+          )}
           <Col xs={12} md={6}>
             <Form.Item name="max_tokens" label={labels.max_tokens}>
               <InputNumber min={100} max={32000} className="full-width" />
@@ -822,7 +859,9 @@ function ConfigFields({
 
 function WorkflowPreview({ template, stages }: { template: string; stages: string[] }) {
   const resolved: WorkflowStage[] =
-    template === "standard_v1"
+    template === "adaptive_rag_domain_v1"
+      ? adaptiveRagStages
+      : template === "standard_v1"
       ? standardStages
       : template === "router_hybrid_v1"
         ? routerStages
@@ -912,39 +951,39 @@ function defaultValues(profileType: ProfileType, capabilities?: Capabilities): F
       ...common,
       name: `索引-${dayjs().format("MMDD-HHmm")}`,
       parser: "auto",
-      chunk_size: 800,
-      chunk_overlap: 100,
-      embedding_backend: capabilities?.embedding_backend || "hash",
-      embedding_model: "",
-      embedding_dimensions: 384,
-      sparse_encoder: "lexical_hash",
-      reranker: "lexical",
+      chunk_size: 300,
+      chunk_overlap: 50,
+      embedding_backend: "openai",
+      embedding_model: "BAAI/bge-m3",
+      embedding_dimensions: 1024,
+      embedding_base_url: "",
+      api_key: "",
     };
   }
   if (profileType === "retrieval") {
     return {
       ...common,
       name: `检索-${dayjs().format("MMDD-HHmm")}`,
-      candidate_k: 30,
+      top_k_per_query: 10,
+      tree_candidate_k: 40,
       top_k: 8,
-      fusion: "rrf",
-      rrf_k: 60,
-      max_context_tokens: 6000,
-      minimum_evidence_score: 0.18,
-      relative_score_ratio: 0.55,
+      max_context_tokens: 8000,
+      minimum_evidence_score: 0.6,
       max_citations: 6,
+      reranker: "cross_encoder",
+      reranker_model: "BAAI/bge-reranker-large",
     };
   }
   if (profileType === "workflow") {
     return {
       ...common,
       name: `工作流-${dayjs().format("MMDD-HHmm")}`,
-      workflow_template: "standard_v1",
-      workflow_stages: standardStages.map((item) => item.type),
+      workflow_template: "adaptive_rag_domain_v1",
+      workflow_stages: adaptiveRagStages.map((item) => item.type),
       candidate_k: 30,
       top_k: 8,
       max_context_tokens: 6000,
-      max_tokens: 1000,
+      max_tokens: 1024,
       direct_answer_enabled: true,
       max_depth: 3,
       branch: 3,
@@ -987,20 +1026,20 @@ function buildConfig(profileType: ProfileType, values: FormValues): Record<strin
       embedding_backend: values.embedding_backend,
       embedding_model: values.embedding_model ?? "",
       embedding_dimensions: Number(values.embedding_dimensions),
-      sparse_encoder: values.sparse_encoder,
-      reranker: values.reranker,
+      embedding_base_url: values.embedding_base_url ?? "",
     };
   }
   if (profileType === "retrieval") {
     return {
-      candidate_k: Number(values.candidate_k),
+      top_k_per_query: Number(values.top_k_per_query),
+      tree_candidate_k: Number(values.tree_candidate_k),
       top_k: Number(values.top_k),
-      fusion: values.fusion,
-      rrf_k: Number(values.rrf_k),
       max_context_tokens: Number(values.max_context_tokens),
       minimum_evidence_score: Number(values.minimum_evidence_score),
-      relative_score_ratio: Number(values.relative_score_ratio),
+      adaptive_minimum_evidence_score: Number(values.minimum_evidence_score),
       max_citations: Number(values.max_citations),
+      reranker: values.reranker,
+      reranker_model: values.reranker_model,
     };
   }
   if (profileType === "workflow") {
@@ -1009,7 +1048,9 @@ function buildConfig(profileType: ProfileType, values: FormValues): Record<strin
       ? values.workflow_stages.map(String)
       : standardStages.map((item) => item.type);
     const baseStages =
-      template === "router_hybrid_v1"
+      template === "adaptive_rag_domain_v1"
+        ? adaptiveRagStages
+        : template === "router_hybrid_v1"
         ? routerStages
         : template === "standard_v1"
           ? standardStages
@@ -1043,6 +1084,9 @@ function buildConfig(profileType: ProfileType, values: FormValues): Record<strin
           : {}),
         ...(stage.type === "generation.answer"
           ? { max_tokens: Number(values.max_tokens) }
+          : {}),
+        ...(stage.type === "workflow.adaptive_rag"
+          ? { retrieval_count: Number(values.top_k), max_tokens: Number(values.max_tokens) }
           : {}),
       },
     }));
@@ -1086,9 +1130,13 @@ function valuesFromProfile(profile: ConfigProfile, base: FormValues): FormValues
     const stageTypes = stages.map((stage) => stage.type);
     const explicitTemplate = config.workflow_template;
     const template =
-      explicitTemplate === "standard_v1" || explicitTemplate === "router_hybrid_v1"
+      explicitTemplate === "standard_v1" ||
+      explicitTemplate === "router_hybrid_v1" ||
+      explicitTemplate === "adaptive_rag_domain_v1"
         ? explicitTemplate
-        : sameStages(stageTypes, standardStages.map((stage) => stage.type))
+        : sameStages(stageTypes, adaptiveRagStages.map((stage) => stage.type))
+          ? "adaptive_rag_domain_v1"
+          : sameStages(stageTypes, standardStages.map((stage) => stage.type))
           ? "standard_v1"
           : sameStages(stageTypes, routerStages.map((stage) => stage.type))
             ? "router_hybrid_v1"
@@ -1104,12 +1152,14 @@ function valuesFromProfile(profile: ConfigProfile, base: FormValues): FormValues
       retrieval && typeof retrieval.multi_hop === "object"
         ? (retrieval.multi_hop as Record<string, unknown>)
         : {};
+    const adaptiveRag = stages.find((stage) => stage.type === "workflow.adaptive_rag")?.config ?? {};
     values.workflow_template = template;
     values.workflow_stages = stageTypes;
     values.candidate_k = adaptive.candidate_k ?? base.candidate_k;
-    values.top_k = rerank.top_k ?? base.top_k;
+    values.top_k = adaptiveRag.retrieval_count ?? rerank.top_k ?? base.top_k;
     values.max_context_tokens = context.max_context_tokens ?? base.max_context_tokens;
     values.max_tokens =
+      adaptiveRag.max_tokens ??
       stages.find((stage) => stage.type === "generation.answer")?.config?.max_tokens ??
       base.max_tokens;
     values.max_depth = multiHop.max_depth ?? base.max_depth;

@@ -11,7 +11,14 @@ from ..domain.models import (
     WorkspaceContext,
     utc_now,
 )
-from ..domain.ports import Bm25IndexPort, EmbeddingPort, JobDispatcherPort, RepositoryPort, VectorIndexPort
+from ..domain.ports import (
+    Bm25IndexPort,
+    EmbeddingPort,
+    EmbeddingResolverPort,
+    JobDispatcherPort,
+    RepositoryPort,
+    VectorIndexPort,
+)
 from .common import EventWriter, new_id, require_role
 
 
@@ -24,6 +31,7 @@ class IndexService:
         dispatcher: JobDispatcherPort,
         events: EventWriter,
         bm25_index: Bm25IndexPort | None = None,
+        embedding_resolver: EmbeddingResolverPort | None = None,
     ):
         self.repository = repository
         self.vector_index = vector_index
@@ -31,6 +39,7 @@ class IndexService:
         self.dispatcher = dispatcher
         self.events = events
         self.bm25_index = bm25_index
+        self.embedding_resolver = embedding_resolver
 
     def create_build(
         self,
@@ -85,6 +94,8 @@ class IndexService:
             return
         try:
             self.events.emit(index.id, "run.started", {"stage": "indexing", "index_id": index.id})
+            profile = self.repository.get_config_profile(index.profile_id, workspace_id)
+            embedding = self.embedding_resolver.resolve(profile) if self.embedding_resolver else self.embedding
             self.vector_index.ensure_ready()
             documents = [
                 item
@@ -98,7 +109,7 @@ class IndexService:
             total = len(chunks)
             for start in range(0, total, 64):
                 batch = chunks[start : start + 64]
-                vectors = self.embedding.embed_texts([item.text for item in batch])
+                vectors = embedding.embed_texts([item.text for item in batch])
                 records = [
                     {
                         "chunk_id": item.id,
@@ -142,7 +153,9 @@ class IndexService:
                 "document_version_ids": versions,
                 "chunk_count": total,
                 "content_hash": manifest_hash,
-                "embedding_dimensions": self.embedding.dimensions,
+                "embedding_backend": (profile.config if profile else {}).get("embedding_backend", "hash"),
+                "embedding_model": (profile.config if profile else {}).get("embedding_model", ""),
+                "embedding_dimensions": embedding.dimensions,
                 "profile": index.profile_snapshot,
             }
             index.status = IndexStatus.READY

@@ -1,0 +1,4 @@
+-r requirements.txt
+# Local BGE CrossEncoder runtime. Install a platform-appropriate PyTorch build when GPU is required.
+torch>=2.2,<3
+transformers>=4.46,<6

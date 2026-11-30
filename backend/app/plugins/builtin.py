@@ -6,6 +6,7 @@ from typing import Any
 
 from ..domain.models import DocumentStatus, Evidence, RagState
 from ..domain.ports import ChatModelResolverPort, RagStage, RepositoryPort, RerankerPort, VectorIndexPort
+from ..infrastructure.rental import expand_rental_risk_query
 
 
 class QueryClassifierStage:
@@ -182,19 +183,16 @@ class QueryRewriteStage:
     def execute(self, state: RagState, config: dict[str, Any]) -> RagState:
         del config
         question = state.request.question
-        if not state.request.session_id:
-            state.rewritten_question = question
-            return state
-        history = self.repository.list_session_runs(
-            state.request.session_id,
-            state.request.workspace_id,
-            limit=2,
-        )
-        if history and any(word in question for word in ("它", "这个", "上述", "该", "前面", "继续")):
-            previous = history[0].question
-            state.rewritten_question = f"{previous}。当前追问：{question}"
-        else:
-            state.rewritten_question = question
+        if state.request.session_id:
+            history = self.repository.list_session_runs(
+                state.request.session_id,
+                state.request.workspace_id,
+                limit=2,
+            )
+            if history and any(word in question for word in ("它", "这个", "上述", "该", "前面", "继续")):
+                previous = history[0].question
+                question = f"{previous}。当前追问：{question}"
+        state.rewritten_question = expand_rental_risk_query(question)
         state.trace[-1]["rewritten"] = state.rewritten_question[:300]
         return state
 

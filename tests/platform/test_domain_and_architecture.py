@@ -9,7 +9,11 @@ from backend.app.infrastructure.embeddings import HashEmbedding
 from backend.app.infrastructure.models import ExtractiveChatModel
 from backend.app.infrastructure.parsing import chunk_text
 from backend.app.infrastructure.vector import MemoryVectorIndex
-from backend.app.plugins.builtin import AdaptiveComplexityClassifierStage, RerankStage
+from backend.app.plugins.builtin import (
+    AdaptiveComplexityClassifierStage,
+    QueryRewriteStage,
+    RerankStage,
+)
 from backend.app.plugins.registry import PluginRegistry, run_workflow
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -108,6 +112,57 @@ def test_extractive_model_answers_overview_instead_of_dumping_context():
     assert "费用范围过宽" in answer
     assert "引用 [" in answer
     assert answer.strip() != f"根据检索到的资料：\n\n{context.strip()}"
+
+
+def test_query_rewrite_expands_broad_rental_risk_intent_without_history():
+    from backend.app.domain.models import RagRequest, RagState, RunScope
+
+    state = RagState(
+        request=RagRequest(
+            workspace_id="w",
+            user_id="u",
+            question="租房有哪些坑？",
+            scope=RunScope(knowledge_base_ids=["kb"]),
+        ),
+        trace=[{}],
+    )
+    result = QueryRewriteStage(object()).execute(state, {})
+    assert result.rewritten_question.startswith("租房有哪些坑？")
+    for term in ("产权", "押金", "违约金", "维修", "转租"):
+        assert term in result.rewritten_question
+    assert result.trace[0]["rewritten"] == result.rewritten_question
+
+
+def test_extractive_model_turns_broad_rental_question_into_risk_checklist():
+    context = """[1] local_rules.txt
+第二十九条 网络平台不得为未报送开业信息的机构提供房源发布服务。
+
+[2] problem_contract.txt / 第四条 押金
+租赁期满，押金不退。退还金额由甲方单方决定。
+
+[3] fee_shifting.txt / 第六条 费用承担
+租赁期间产生的一切费用均由乙方承担。退租时需支付深度清洁费和设施折旧费。
+"""
+    prompt = f"参考内容：\n{context}\n\n问题：租房有哪些坑？\n\n要求：依据资料回答并引用。"
+    answer = ExtractiveChatModel().generate("你是租房合同风险审查助手", prompt)
+    assert "租房避坑清单" in answer
+    assert "押金返还条件过于苛刻" in answer
+    assert "费用范围过宽" in answer
+    assert "第二十九条" not in answer
+    assert "引用 [2]" in answer and "引用 [3]" in answer
+
+
+def test_extractive_model_does_not_invent_risks_when_evidence_has_none():
+    prompt = """参考内容：
+[1] neutral.txt
+租赁双方应当按照约定履行义务。
+
+问题：租房有哪些坑？
+
+要求：依据资料回答并引用。"""
+    answer = ExtractiveChatModel().generate("你是知识库助手", prompt)
+    assert "资料不足" in answer
+    assert "租房避坑清单" not in answer
 
 
 def test_rerank_filters_absolute_and_relative_low_scores():

@@ -59,7 +59,7 @@ class SentenceTransformerEmbedding:
 
 
 class OpenAIEmbedding:
-    def __init__(self, api_key: str, base_url: str, model: str, dimensions: int = 0):
+    def __init__(self, api_key: str, base_url: str | None, model: str, dimensions: int = 0):
         try:
             from openai import OpenAI
         except ImportError as exc:
@@ -69,10 +69,18 @@ class OpenAIEmbedding:
         self.dimensions = dimensions
 
     def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        if not texts:
+            return []
         response = self._client.embeddings.create(model=self.model, input=list(texts))
-        vectors = [item.embedding for item in response.data]
+        vectors = [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
         if vectors and not self.dimensions:
             self.dimensions = len(vectors[0])
+        invalid = [len(vector) for vector in vectors if len(vector) != self.dimensions]
+        if invalid:
+            raise ValueError(
+                f"Embedding 维度不匹配：配置为 {self.dimensions}，服务返回 {invalid[0]}。"
+                "请修正维度或更换模型后重新构建索引。"
+            )
         return vectors
 
     def embed_query(self, query: str) -> list[float]:

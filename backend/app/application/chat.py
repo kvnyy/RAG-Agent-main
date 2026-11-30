@@ -253,6 +253,19 @@ class ChatService:
             config = item.setdefault("config", {})
             if stage_type == "retrieval.hybrid":
                 config.setdefault("candidate_k", retrieval.get("candidate_k", 30))
+            elif stage_type == "workflow.adaptive_rag":
+                config.setdefault("top_k_per_query", retrieval.get("top_k_per_query", 10))
+                config.setdefault("tree_candidate_k", retrieval.get("tree_candidate_k", 40))
+                config.setdefault("retrieval_count", retrieval.get("top_k", 8))
+                config.setdefault("max_citations", retrieval.get("max_citations", 6))
+                config.setdefault(
+                    "minimum_evidence_score",
+                    retrieval.get(
+                        "adaptive_minimum_evidence_score",
+                        retrieval.get("minimum_evidence_score", 0.6),
+                    ),
+                )
+                config.setdefault("reranker_model", retrieval.get("reranker_model", ""))
             elif stage_type == "ranking.rerank":
                 config.setdefault("top_k", retrieval.get("top_k", 8))
                 config.setdefault(

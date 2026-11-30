@@ -4,9 +4,12 @@ import re
 
 from ..domain.errors import DependencyUnavailableError
 from .embeddings import lexical_tokens
+from .rental import is_broad_rental_risk_question
 
 OVERVIEW_TERMS = {"什么", "讲了", "内容", "概述", "总结", "概括", "主要", "文档"}
 RISK_PATTERNS = [
+    (re.compile(r"无权出租|未取得产权|产权有争议|违章建筑|违法建筑|不符合安全标准|二房东"), "房屋产权、出租资格或安全条件存在问题"),
+    (re.compile(r"虚假.{0,8}房源|房源.{0,8}虚假|未经核验的房源"), "房源真实性或平台核验不足"),
     (re.compile(r"一切费用|全部费用|所有费用"), "费用范围过宽，可能把本应由出租方承担的费用转嫁给承租人"),
     (re.compile(r"清洁费|折旧费|空气净化费|服务费"), "退租或使用过程中存在额外收费项目"),
     (re.compile(r"有权.{0,16}(调整|变更).{0,16}不得异议"), "出租方保留单方调价或单方变更权"),
@@ -135,7 +138,34 @@ def _overview_answer(blocks: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
+RISK_ACTIONS = {
+    "房屋产权、出租资格或安全条件存在问题": "签约前核验产权证、出租人身份及房屋安全条件，转租时还要核对原出租人的书面同意。",
+    "房源真实性或平台核验不足": "核对房源图片、地址和产权信息，拒绝与实房不一致或无法核验的房源。",
+    "费用范围过宽，可能把本应由出租方承担的费用转嫁给承租人": "要求逐项列明水电、物业、供暖、税费等承担方，删除“一切费用均由承租人承担”等概括表述。",
+    "退租或使用过程中存在额外收费项目": "把清洁费、折旧费、服务费等金额、触发条件和凭证写入合同，不接受口头收费。",
+    "出租方保留单方调价或单方变更权": "租金和费用变更应约定提前书面通知并经双方确认，不能保留无条件单方变更权。",
+    "押金返还条件过于苛刻": "明确押金金额、退还期限、可扣项目和扣款凭证，删除无条件“不退押金”的约定。",
+    "提前解约成本可能较高": "同时核对退租、转租、押金没收和违约金是否叠加，并约定合理的责任上限。",
+    "检测或维修责任可能被转嫁": "区分自然损耗与人为损坏，明确维修响应期限、费用承担和代收代付凭证。",
+    "条款排除承租人异议或救济空间": "删除“最终解释权”“不得异议”等表述，重要变更应经双方书面确认。",
+}
+
+
+def _rental_risk_answer(blocks: list[dict[str, object]]) -> str:
+    findings = _risk_findings(blocks)
+    if not findings:
+        return "当前检索到的资料不足以可靠列出租房风险。请补充具体租赁合同，或调整检索范围后重试。"
+    lines = ["## 租房避坑清单", "结合当前资料，签约前重点检查以下事项："]
+    for explanation, ref in findings[:7]:
+        action = RISK_ACTIONS.get(explanation, "签约前应要求对方书面明确相关责任与处理方式。")
+        lines.append(f"- **{explanation}**：{action}（引用 [{ref}]）")
+    lines.extend(["", "以上是基于当前资料的风险筛查；具体合同还需结合房屋所在地和完整条款复核。"])
+    return "\n".join(lines)
+
+
 def _focused_answer(question: str, blocks: list[dict[str, object]]) -> str:
+    if is_broad_rental_risk_question(question):
+        return _rental_risk_answer(blocks)
     query_terms = set(lexical_tokens(question))
     ranked: list[tuple[float, str, int]] = []
     for block in blocks:

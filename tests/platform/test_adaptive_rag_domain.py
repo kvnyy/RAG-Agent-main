@@ -19,6 +19,7 @@ from backend.app.adaptive_rag.prompting import (
     TREE_SYSTEM_PROMPT,
     USEFUL_SYSTEM_PROMPT,
 )
+from backend.app.adaptive_rag.retrieval import sigmoid_score
 from backend.app.adaptive_rag.routing import (
     BM25_RETRIEVAL,
     SIMPLE,
@@ -70,6 +71,12 @@ class FakeChatModel:
         self.prompts.append((system_prompt, user_prompt))
         if "expert semantic analyst" in system_prompt:
             return json.dumps(self.dimensions)
+        if "rewriting methods" in user_prompt:
+            return (
+                "GeneralSearchRewriting: 设备 标准 保修期\n"
+                "CoreContentExtraction: 设备保修期限\n"
+                "reason: Cover both a general search and a compact semantic query."
+            )
         if "domain RAG assistant" in system_prompt:
             return "Evidence supports the result. The answer is grounded."
         return "The answer is direct."
@@ -83,15 +90,23 @@ class FakeResolver:
         return self.model
 
 
-class FakeBm25:
+class FakeDense:
     def __init__(self):
         self.calls = 0
+        self.queries = []
+        self.expected_embedding = None
+        self.hits = [{"chunk_id": "c1", "score": 3.2}]
 
-    def search(self, query, index_ids, version_ids, limit=10):
+    def search_dense(self, query, index_ids, version_ids, limit=10, embedding=None):
         self.calls += 1
+        self.queries.append(query)
+        assert embedding is self.expected_embedding
         assert index_ids == ["idx"]
         assert version_ids == ["v1"]
-        return [{"chunk_id": "c1", "score": 3.2}]
+        return self.hits
+
+    def search(self, *_args, **_kwargs):
+        raise AssertionError("AdaptiveRAG must not call sparse/RRF search")
 
 
 class FakeRepo:
@@ -113,6 +128,17 @@ class FakeRepo:
             section="保修",
             metadata={},
         )
+        self.chunk2 = SimpleNamespace(
+            id="c2",
+            document_id="d1",
+            document_version_id="v1",
+            text="密码每九十天轮换一次",
+            page=1,
+            section="安全",
+            metadata={},
+        )
+        self.index_version = SimpleNamespace(profile_id="index-profile")
+        self.index_profile = SimpleNamespace(id="index-profile")
 
     def get_knowledge_base(self, _kb_id, _workspace_id):
         return self.kb
@@ -121,13 +147,21 @@ class FakeRepo:
         return [self.document]
 
     def get_chunks(self, _ids):
-        return {"c1": self.chunk}
+        return {"c1": self.chunk, "c2": self.chunk2}
 
     def get_document(self, _document_id, _workspace_id):
         return self.document
 
+    def get_index_version(self, _version_id, _workspace_id):
+        return self.index_version
+
+    def get_config_profile(self, _profile_id, _workspace_id):
+        return self.index_profile
+
 
 class FixedReranker:
+    is_cross_encoder = True
+
     def score(self, _query, texts):
         return [float(len(text)) for text in texts]
 
@@ -148,7 +182,7 @@ def make_executor(dimensions):
     complete_dimensions = {name: "low" for name in ("commonsense", "temporal", "specificity", "precision", "ambiguity")}
     complete_dimensions.update(dimensions)
     chat = FakeChatModel(complete_dimensions)
-    index = FakeBm25()
+    index = FakeDense()
     executor = AdaptiveRagExecutor(FakeRepo(), index, FakeResolver(chat), FixedReranker())
     return executor, chat, index
 
@@ -164,7 +198,7 @@ def test_simple_route_generates_once_without_retrieval():
     assert "Doc1" not in chat.prompts[-1][1]
 
 
-def test_bm25_route_uses_domain_evidence_and_only_first_demo():
+def test_single_hop_route_uses_multi_query_dense_evidence_and_only_first_demo():
     executor, chat, index = make_executor({"commonsense": "low", "precision": "high"})
     demos = [
         {"question": "demo one", "rationale": "The answer is one.", "documents": []},
@@ -173,12 +207,122 @@ def test_bm25_route_uses_domain_evidence_and_only_first_demo():
     state = executor.execute(make_state(), {"dimensions": {"examples": []}, "demos": demos})
     assert state.answer == "grounded"
     assert state.query_type == "single_hop"
-    assert index.calls == 1
-    assert len(chat.prompts) == 2
+    assert index.calls == 2
+    assert index.queries == ["设备 标准 保修期", "设备保修期限"]
+    assert len(chat.prompts) == 3  # dimensions + query rewriting + one answer generation
     prompt = chat.prompts[-1][1]
     assert "设备标准保修期为两年" in prompt
     assert "demo one" in prompt and "demo two" not in prompt
     assert state.citations[0].chunk_id == "c1"
+    assert state.trace[-1]["candidate_count"] == 1
+    assert state.trace[-1]["retrieval_mode"] == "dense_only_multi_query"
+
+
+def test_single_hop_filters_low_scoring_evidence_before_prompt():
+    executor, chat, index = make_executor({"commonsense": "low", "precision": "high"})
+    executor.reranker.score = lambda _query, texts: [0.2 for _text in texts]
+    state = executor.execute(make_state(), {"dimensions": {"examples": []}})
+    assert index.calls == 2
+    assert state.evidence == []
+    assert state.citations == []
+    assert "Doc1" not in chat.prompts[-1][1]
+
+
+def test_dense_route_rejects_silent_lexical_reranker_fallback():
+    executor, _chat, index = make_executor({"commonsense": "low", "precision": "high"})
+    executor.reranker.is_cross_encoder = False
+    with pytest.raises(RuntimeError, match="lexical fallback is disabled"):
+        executor.execute(make_state(), {"dimensions": {"examples": []}})
+    assert index.calls == 0
+
+
+def test_dense_retriever_uses_embedding_from_active_index_profile():
+    executor, _chat, index = make_executor({"commonsense": "low", "precision": "high"})
+    embedding = object()
+
+    class EmbeddingResolver:
+        def resolve(self, profile):
+            assert profile.id == "index-profile"
+            return embedding
+
+    executor.retriever.embedding_resolver = EmbeddingResolver()
+    index.expected_embedding = embedding
+    executor.execute(make_state(), {"dimensions": {"examples": []}})
+    assert index.calls == 2
+
+
+def test_cross_encoder_logits_are_converted_to_probability_scores():
+    assert sigmoid_score(0.0) == 0.5
+    assert sigmoid_score(10.0) > 0.999
+    assert sigmoid_score(-10.0) < 0.001
+
+
+def test_tree_route_filters_final_citations_by_original_question(monkeypatch):
+    executor, _chat, index = make_executor({
+        "commonsense": "low",
+        "temporal": "high",
+        "specificity": "high",
+        "precision": "high",
+        "ambiguity": "high",
+    })
+    index.hits = [{"chunk_id": "c1", "score": 3.2}, {"chunk_id": "c2", "score": 2.1}]
+    executor.reranker.score = lambda _query, texts: [0.9 if "保修" in text else 0.1 for text in texts]
+
+    class Generator:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def generate(self, _question, _candidates):
+            return "两年", {"terminal_path": []}
+
+    monkeypatch.setattr("backend.app.adaptive_rag.executor.TreeRetrievalGenerator", Generator)
+    state = executor.execute(make_state(), {"dimensions": {"examples": []}})
+    assert state.answer == "两年"
+    assert [item.chunk_id for item in state.citations] == ["c1"]
+    assert state.citations[0].score == 0.9
+
+
+def test_openai_embedding_uses_index_profile_endpoint_and_model(monkeypatch):
+    from backend.app.bootstrap.settings import Settings
+    from backend.app.infrastructure import container
+
+    captured = {}
+
+    class Embedding:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(container, "OpenAIEmbedding", Embedding)
+    profile = SimpleNamespace(config={
+        "embedding_backend": "openai",
+        "embedding_base_url": "https://embedding.example.com/v1",
+        "embedding_model": "BAAI/bge-m3",
+        "embedding_dimensions": 1024,
+    })
+    container.create_embedding(Settings(), profile, {"embedding_api_key": "test-secret"})
+    assert captured == {
+        "api_key": "test-secret",
+        "base_url": "https://embedding.example.com/v1",
+        "model": "BAAI/bge-m3",
+        "dimensions": 1024,
+    }
+
+
+def test_openai_embedding_rejects_dimension_mismatch_without_network():
+    from backend.app.infrastructure.embeddings import OpenAIEmbedding
+
+    embedding = OpenAIEmbedding.__new__(OpenAIEmbedding)
+    embedding.model = "BAAI/bge-m3"
+    embedding.dimensions = 1024
+    embedding._client = SimpleNamespace(
+        embeddings=SimpleNamespace(
+            create=lambda **_kwargs: SimpleNamespace(
+                data=[SimpleNamespace(index=0, embedding=[0.1, 0.2])]
+            )
+        )
+    )
+    with pytest.raises(ValueError, match="维度不匹配"):
+        embedding.embed_texts(["text"])
 
 
 def test_dimension_prediction_contains_examples_and_invalid_output_falls_back_to_bm25():
@@ -365,7 +509,7 @@ def test_openai_logprob_fallback_is_explicit_and_counted():
     assert "logprobs" not in completions.requests[-1]
 
 
-def test_platform_builds_bm25_and_executes_composite_workflow(platform_client):
+def test_platform_builds_dense_index_and_executes_composite_workflow(platform_client):
     client = platform_client
     kb = client.post("/api/v1/knowledge-bases", json={"name": "领域手册"})
     kb_id = kb.json()["id"]
@@ -386,7 +530,12 @@ def test_platform_builds_bm25_and_executes_composite_workflow(platform_client):
                 "workflow_name": "adaptive_rag_domain_test",
                 "stages": [{
                     "type": "workflow.adaptive_rag",
-                    "config": {"retrieval_count": 10, "dimensions": {"examples": [], "max_retries": 1}},
+                    "config": {
+                        "retrieval_count": 10,
+                        "minimum_evidence_score": 0.0,
+                        "allow_lexical_fallback": True,
+                        "dimensions": {"examples": [], "max_retries": 1},
+                    },
                 }],
             },
         },

@@ -32,21 +32,49 @@ logger = logging.getLogger(__name__)
 _container: "ApplicationContainer | None" = None
 
 
-def create_embedding(settings: Settings):
-    backend = settings.embedding_backend.lower()
+def create_embedding(settings: Settings, profile=None, secrets: dict[str, str] | None = None):
+    config = profile.config if profile is not None else {}
+    backend = str(config.get("embedding_backend", settings.embedding_backend)).lower()
     if backend in {"sentence_transformers", "local"}:
         return SentenceTransformerEmbedding(
-            settings.embedding_model or "paraphrase-multilingual-MiniLM-L12-v2",
-            settings.embedding_dimensions,
+            str(config.get("embedding_model") or settings.embedding_model or "paraphrase-multilingual-MiniLM-L12-v2"),
+            int(config.get("embedding_dimensions", settings.embedding_dimensions)),
         )
-    if backend in {"openai", "compatible"}:
+    if backend in {"openai", "compatible", "openai_compatible"}:
+        secrets = secrets or {}
         return OpenAIEmbedding(
-            api_key=settings.chat_api_key,
-            base_url=settings.chat_base_url,
-            model=settings.embedding_model or "text-embedding-3-small",
-            dimensions=settings.embedding_dimensions,
+            api_key=(
+                secrets.get("embedding_api_key")
+                or secrets.get("api_key")
+                or settings.embedding_api_key
+            ),
+            base_url=(
+                config.get("embedding_base_url")
+                or settings.embedding_base_url
+                or None
+            ),
+            model=str(config.get("embedding_model") or settings.embedding_model or "text-embedding-3-small"),
+            dimensions=int(config.get("embedding_dimensions", settings.embedding_dimensions)),
         )
-    return HashEmbedding(settings.embedding_dimensions)
+    return HashEmbedding(int(config.get("embedding_dimensions", settings.embedding_dimensions)))
+
+
+class ConfiguredEmbeddingResolver:
+    def __init__(self, settings: Settings, secret_codec: SecretCodec):
+        self.settings = settings
+        self.secret_codec = secret_codec
+        self._cache = {}
+
+    def resolve(self, profile):
+        cache_key = profile.id if profile is not None else "default"
+        if cache_key not in self._cache:
+            secrets = {
+                key: self.secret_codec.decrypt(value)
+                for key, value in ((profile.secret_values or {}) if profile is not None else {}).items()
+                if value
+            }
+            self._cache[cache_key] = create_embedding(self.settings, profile, secrets)
+        return self._cache[cache_key]
 
 
 def create_storage(settings: Settings):
@@ -112,6 +140,24 @@ class ConfiguredChatModelResolver:
         return model
 
 
+class ConfiguredAdaptiveReranker:
+    def __init__(self, settings: Settings, lexical_fallback: LexicalReranker):
+        self.settings = settings
+        self.lexical_fallback = lexical_fallback
+        self._cache = {}
+
+    def for_model(self, model_path: str = ""):
+        selected = model_path or self.settings.adaptive_rag_reranker_model
+        if not selected:
+            return self.lexical_fallback
+        if selected not in self._cache:
+            self._cache[selected] = TransformerCrossEncoder(
+                selected,
+                self.settings.adaptive_rag_reranker_device,
+            )
+        return self._cache[selected]
+
+
 class ApplicationContainer:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or Settings.from_env()
@@ -121,21 +167,15 @@ class ApplicationContainer:
         self.engine = engine
         self.repository = SqlAlchemyRepository(session_factory)
         self.storage = create_storage(self.settings)
-        self.embedding = create_embedding(self.settings)
+        self.secret_codec = SecretCodec(self.settings.config_encryption_key or self.settings.session_secret)
+        self.embedding_resolver = ConfiguredEmbeddingResolver(self.settings, self.secret_codec)
+        self.embedding = self.embedding_resolver.resolve(None)
         self.vector_index = create_vector_index(self.settings, self.embedding)
         self.vector_index.ensure_ready()
         self.reranker = LexicalReranker()
         self.bm25_index = PersistentBm25Index(self.settings.bm25_persist_path)
         self.bm25_index.ensure_ready()
-        adaptive_rag_reranker = (
-            TransformerCrossEncoder(
-                self.settings.adaptive_rag_reranker_model,
-                self.settings.adaptive_rag_reranker_device,
-            )
-            if self.settings.adaptive_rag_reranker_model
-            else self.reranker
-        )
-        self.secret_codec = SecretCodec(self.settings.config_encryption_key or self.settings.session_secret)
+        adaptive_rag_reranker = ConfiguredAdaptiveReranker(self.settings, self.reranker)
         self.chat_model_resolver = ConfiguredChatModelResolver(
             self.settings,
             self.secret_codec,
@@ -152,9 +192,10 @@ class ApplicationContainer:
             AdaptiveRagStage(
                 AdaptiveRagExecutor(
                     self.repository,
-                    self.bm25_index,
+                    self.vector_index,
                     self.chat_model_resolver,
                     adaptive_rag_reranker,
+                    self.embedding_resolver,
                 )
             )
         )
@@ -183,6 +224,7 @@ class ApplicationContainer:
             dispatcher=self.dispatcher,
             events=self.events,
             bm25_index=self.bm25_index,
+            embedding_resolver=self.embedding_resolver,
         )
         self.chat = ChatService(
             repository=self.repository,

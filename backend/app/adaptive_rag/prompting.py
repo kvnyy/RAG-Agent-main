@@ -54,7 +54,7 @@ def simple_prompt(question: str) -> str:
     return f"Question: {question}\n\n{ANSWER_INSTRUCTION}\nAnswer: "
 
 
-def bm25_prompt(
+def single_hop_prompt(
     question: str,
     evidence: Sequence[Evidence],
     *,

@@ -103,7 +103,8 @@ const stageInfo: Record<string, StageInfo> = {
     output: "路由标签、答案、证据引用、Tree 轨迹与 API 用量",
     details: [
       "先用 API 预测 commonsense、temporal、specificity、precision、ambiguity 五个 low/high 维度。",
-      "Simple 不检索；BM25 使用领域 BM25 文档和首个 demo 单次生成；Tree 在内部执行 MCTS-SE。",
+      "Simple 不检索；单跳经过多策略改写、纯稠密召回、chunk 去重和 BGE 重排后去噪生成；Tree 在稠密候选文档上执行 MCTS-SE。",
+      "新链路不调用稀疏向量、BM25 或 RRF；BM25-Retrieval 仅保留为原实验路由标签。",
       "复合阶段直接产出答案，不会再串联通用生成阶段造成二次回答。",
     ],
   },
@@ -117,7 +118,10 @@ export const workflowStageOptions = Object.entries(stageInfo).map(([value, info]
 const parameterLabels: Record<string, string> = {
   candidate_k: "候选召回数",
   top_k: "重排保留数",
-  retrieval_count: "初始 BM25 文档数",
+  retrieval_count: "重排后保留文档数",
+  top_k_per_query: "每个改写查询召回数",
+  tree_candidate_k: "Tree 稠密候选文档数",
+  reranker_model: "BGE CrossEncoder 模型",
   max_context_tokens: "上下文 Token 预算",
   max_tokens: "最大生成 Token",
   minimum_evidence_score: "最低证据分",
@@ -256,12 +260,12 @@ function AdaptiveRouteGuide() {
     {
       name: "2 · Tree-Retrieval",
       rule: "temporal / specificity / precision / ambiguity 中至少 3 个为 high",
-      action: "领域 BM25 初始召回后执行 MCTS-SE，深度到限时强制输出 overall answer。",
+      action: "从纯稠密候选文档进行子问题分解、双向蕴含聚类、MCTS-SE 搜索，深度到限时强制输出 overall answer。",
     },
     {
       name: "3 · BM25-Retrieval",
       rule: "其余全部情况（包括四维中只有 1～2 个 high）",
-      action: "使用初始 BM25 文档、一个领域 demo 和去噪指令，单次生成答案。",
+      action: "多策略查询改写 → 纯稠密召回 → chunk 去重 → BGE 重排 → 去噪 Prompt → 单次生成并抽取答案。",
     },
   ];
   return (
