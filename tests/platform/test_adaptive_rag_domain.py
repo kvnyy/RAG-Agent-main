@@ -18,6 +18,7 @@ from backend.app.adaptive_rag.executor import AdaptiveRagExecutor
 from backend.app.adaptive_rag.prompting import (
     TREE_SYSTEM_PROMPT,
     USEFUL_SYSTEM_PROMPT,
+    retrieve_answer,
 )
 from backend.app.adaptive_rag.retrieval import sigmoid_score
 from backend.app.adaptive_rag.routing import (
@@ -66,9 +67,11 @@ class FakeChatModel:
     def __init__(self, dimensions):
         self.dimensions = dimensions
         self.prompts = []
+        self.max_tokens = []
 
     def generate(self, system_prompt, user_prompt, max_tokens=1000):
         self.prompts.append((system_prompt, user_prompt))
+        self.max_tokens.append(max_tokens)
         if "expert semantic analyst" in system_prompt:
             return json.dumps(self.dimensions)
         if "rewriting methods" in user_prompt:
@@ -220,6 +223,33 @@ def test_single_hop_route_uses_multi_query_dense_evidence_and_only_first_demo():
     assert state.trace[-1]["candidate_count"] == 1
     assert state.trace[-1]["retrieval_mode"] == "dense_only_multi_query"
     assert state.trace[-1]["ranking_mode"] == "dense_score"
+
+
+def test_detailed_answer_preserves_all_text_after_final_answer_marker():
+    paragraphs = "第一部分，明确租赁双方、房屋和期限。" + "合同内容应当具体。" * 40
+    paragraphs += "\n\n第二部分，约定租金、押金、维修和违约责任。" + "双方应当逐项核对。" * 40
+    raw = "Brief reasoning. The answer is " + paragraphs
+    answer = retrieve_answer(raw, full=True)
+    assert answer == paragraphs
+    assert len(answer) >= 500
+    assert "第二部分" in answer
+
+
+def test_single_hop_uses_history_and_allows_detailed_generation_length():
+    executor, chat, _index = make_executor({"commonsense": "low", "precision": "high"})
+    state = make_state()
+    state.request.question = "怎么写租房合同？用中文回答，至少500字"
+    state.request.history = [
+        {"question": "我要租一套两居室", "answer": "需要先核对产权和房屋状况。"}
+    ]
+    result = executor.execute(state, {"dimensions": {"examples": []}, "max_tokens": 1024})
+    assert result.trace[-1]["history_turns"] == 1
+    assert result.trace[-1]["detailed_answer"] is True
+    assert chat.max_tokens[-1] == 2048
+    for _system, prompt in chat.prompts:
+        assert "我要租一套两居室" in prompt
+        assert "需要先核对产权和房屋状况" in prompt
+    assert "COMPLETE response" in chat.prompts[-1][1]
 
 
 def test_single_hop_filters_low_scoring_evidence_before_prompt():

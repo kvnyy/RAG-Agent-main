@@ -4,9 +4,10 @@ import hashlib
 import json
 import random
 import re
-from typing import Any
+from typing import Any, Sequence
 
 from .contracts import AdaptiveRagLanguageModelPort
+from .prompting import conversation_history_text
 from .routing import DIMENSION_NAMES, normalize_dimensions
 
 DIMENSION_SYSTEM_PROMPT = """You are an expert semantic analyst. Analyze the MEANING and CHARACTERISTICS of each question and assign low or high to five dimensions:
@@ -50,7 +51,12 @@ class DimensionPredictor:
         self.seed = int(config.get("seed", 42))
         self.system_prompt = str(config.get("system_prompt", DIMENSION_SYSTEM_PROMPT))
 
-    def predict(self, question: str) -> tuple[dict[str, str], dict[str, Any]]:
+    def predict(
+        self,
+        question: str,
+        *,
+        history: Sequence[dict[str, str]] = (),
+    ) -> tuple[dict[str, str], dict[str, Any]]:
         digest = hashlib.sha256(question.encode("utf-8")).digest()
         rng = random.Random(self.seed + int.from_bytes(digest[:8], "big"))
         count = min(self.num_shots, len(self.examples))
@@ -62,9 +68,17 @@ class DimensionPredictor:
             + json.dumps(normalize_dimensions(item["dimensions"]), ensure_ascii=False)
             for item in selected
         )
+        history_text = conversation_history_text(history)
         prompt = (
             ("Study these labelled examples:\n" + example_text + "\n\n" if example_text else "")
-            + "Now analyze this question:\nQuestion: "
+            + (
+                "Previous conversation for resolving the current question:\n"
+                + history_text
+                + "\n\n"
+                if history_text
+                else ""
+            )
+            + "Now analyze the current question in that context:\nQuestion: "
             + question.strip()
             + "\nDimensions:"
         )

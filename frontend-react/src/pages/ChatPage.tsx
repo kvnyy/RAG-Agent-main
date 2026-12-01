@@ -41,6 +41,7 @@ import {
   createChatRun,
   getChatRun,
   getIngestionJob,
+  listChatSessionRuns,
   listDocuments,
   listIndexVersions,
   listKnowledgeBases,
@@ -48,7 +49,7 @@ import {
   submitFeedback,
   uploadTemporary,
 } from "../api/client";
-import type { Citation, KbDocument, KnowledgeBase, RunEvent } from "../types";
+import type { ChatRun, Citation, KbDocument, KnowledgeBase, RunEvent } from "../types";
 
 interface ChatMessage {
   id: string;
@@ -77,6 +78,28 @@ const starters = [
   "有哪些结论同时得到多份文档支持？",
 ];
 
+function messagesFromHistory(runs: ChatRun[]): ChatMessage[] {
+  return runs.flatMap((run) => [
+    {
+      id: `${run.id}-user`,
+      role: "user" as const,
+      content: run.question,
+    },
+    {
+      id: `${run.id}-assistant`,
+      role: "assistant" as const,
+      content: run.answer || run.error || "该次运行尚未产生回答。",
+      citations: run.citations,
+      status: run.status === "succeeded" ? ("done" as const) : ("failed" as const),
+      runId: run.id,
+      modelName: run.model_name,
+      modelBackend: run.model_backend,
+      generationMode: run.generation_mode,
+      durationMs: run.duration_ms,
+    },
+  ]);
+}
+
 export function ChatPage() {
   const queryClient = useQueryClient();
   const [notice, contextHolder] = message.useMessage();
@@ -99,6 +122,12 @@ export function ChatPage() {
   });
 
   const selectedKbKey = selectedKbIds.join(",");
+  const historyQuery = useQuery({
+    queryKey: ["chat-session-runs", sessionId],
+    queryFn: () => listChatSessionRuns(sessionId),
+    refetchOnWindowFocus: false,
+  });
+
   const documents = useQuery({
     queryKey: ["chat-documents", selectedKbKey],
     queryFn: async () => {
@@ -112,6 +141,16 @@ export function ChatPage() {
   useEffect(() => {
     localStorage.setItem("rag-session-id", sessionId);
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!historyQuery.data) return;
+    const restored = messagesFromHistory(historyQuery.data);
+    setMessages((current) =>
+      current.some((item) => item.status === "streaming")
+        ? [...restored, ...current]
+        : restored,
+    );
+  }, [historyQuery.data]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -537,7 +576,12 @@ export function ChatPage() {
         )}
 
         <div className="message-list">
-          {!messages.length ? (
+          {historyQuery.isLoading ? (
+            <div className="empty-conversation">
+              <Spin />
+              <Typography.Text type="secondary">正在恢复对话历史…</Typography.Text>
+            </div>
+          ) : !messages.length ? (
             <div className="empty-conversation">
               <div className="hero-orbit">
                 <div className="hero-core">RAG</div>

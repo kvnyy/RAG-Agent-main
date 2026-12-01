@@ -183,6 +183,7 @@ class RagRequest:
     question: str
     scope: RunScope
     session_id: str | None = None
+    history: list[dict[str, str]] = field(default_factory=list)
     profile_overrides: dict[str, str] = field(default_factory=dict)
     max_context_tokens: int = 6000
 

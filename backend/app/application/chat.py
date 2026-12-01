@@ -142,12 +142,27 @@ class ChatService:
             scope_data = dict(run.scope)
             snapshot = scope_data.pop("_config_snapshot", {})
             scope = RunScope(**scope_data)
+            previous_runs = self.repository.list_session_runs(
+                run.session_id,
+                workspace_id,
+                limit=6,
+                user_id=run.user_id,
+            )
+            history = [
+                {
+                    "question": item.question[:1000],
+                    "answer": item.answer[:2500],
+                }
+                for item in reversed(previous_runs)
+                if item.id != run.id and item.answer
+            ]
             request = RagRequest(
                 workspace_id=workspace_id,
                 user_id=run.user_id,
                 question=run.question,
                 scope=scope,
                 session_id=run.session_id,
+                history=history,
                 max_context_tokens=int(snapshot.get("max_context_tokens", 6000)),
             )
             model_profile = (
@@ -216,6 +231,22 @@ class ChatService:
         if run is None:
             raise NotFoundError("问答运行不存在")
         return run
+
+    def list_session_runs(
+        self,
+        context: WorkspaceContext,
+        session_id: str,
+        limit: int = 50,
+    ) -> list[ChatRun]:
+        require_role(context, Role.VIEWER)
+        runs = self.repository.list_session_runs(
+            session_id,
+            context.workspace_id,
+            limit=limit,
+            succeeded_only=False,
+            user_id=context.user_id,
+        )
+        return list(reversed(runs))
 
     def _select_workflow(self, workspace_id: str, overrides: dict[str, str]):
         workflow_id = overrides.get("workflow_id")

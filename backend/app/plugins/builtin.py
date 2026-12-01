@@ -188,6 +188,7 @@ class QueryRewriteStage:
                 state.request.session_id,
                 state.request.workspace_id,
                 limit=2,
+                user_id=state.request.user_id,
             )
             if history and any(word in question for word in ("它", "这个", "上述", "该", "前面", "继续")):
                 previous = history[0].question

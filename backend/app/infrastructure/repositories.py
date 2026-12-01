@@ -350,15 +350,27 @@ class SqlAlchemyRepository:
                 completed_at=_aware(row.completed_at),
             )
 
-    def list_session_runs(self, session_id: str, workspace_id: str, limit: int = 6) -> list[ChatRun]:
+    def list_session_runs(
+        self,
+        session_id: str,
+        workspace_id: str,
+        limit: int = 6,
+        *,
+        succeeded_only: bool = True,
+        user_id: str | None = None,
+    ) -> list[ChatRun]:
+        conditions = [
+            ChatRunModel.session_id == session_id,
+            ChatRunModel.workspace_id == workspace_id,
+        ]
+        if succeeded_only:
+            conditions.append(ChatRunModel.status == "succeeded")
+        if user_id is not None:
+            conditions.append(ChatRunModel.user_id == user_id)
         with self._session() as session:
             rows = session.scalars(
                 select(ChatRunModel)
-                .where(
-                    ChatRunModel.session_id == session_id,
-                    ChatRunModel.workspace_id == workspace_id,
-                    ChatRunModel.status == "succeeded",
-                )
+                .where(*conditions)
                 .order_by(ChatRunModel.created_at.desc())
                 .limit(limit)
             ).all()

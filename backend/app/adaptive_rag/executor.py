@@ -13,7 +13,14 @@ from ..domain.ports import (
 from .api_language_model import ApiLanguageModel
 from .contracts import CrossEncoderRerankerPort
 from .dimensions import DimensionPredictor, normalize_question
-from .prompting import documents_text, retrieve_answer, simple_prompt, single_hop_prompt
+from .prompting import (
+    conversation_history_text,
+    documents_text,
+    requires_detailed_answer,
+    retrieve_answer,
+    simple_prompt,
+    single_hop_prompt,
+)
 from .retrieval import ApiEntailmentJudge, DomainDenseRetriever
 from .rewrite import MultiStrategyQueryRewriter
 from .routing import BM25_RETRIEVAL, SIMPLE, TREE_RETRIEVAL, apply_rules, platform_route
@@ -39,9 +46,11 @@ class AdaptiveRagExecutor:
             supports_logprobs=bool(config.get("api_logprobs", True)),
         )
         question = normalize_question(state.request.question)
+        history = state.request.history
+        detailed_answer = requires_detailed_answer(question)
         dimensions, dimension_trace = DimensionPredictor(
             model, config.get("dimensions", {})
-        ).predict(question)
+        ).predict(question, history=history)
         route = apply_rules(dimensions)
         state.rewritten_question = question
         state.complexity_dimensions = dimensions
@@ -53,28 +62,37 @@ class AdaptiveRagExecutor:
                 "dimensions": dimensions,
                 "dimension_prediction": dimension_trace,
                 "question_normalized": question,
+                "history_turns": len(history),
+                "detailed_answer": detailed_answer,
             }
         )
 
         if route == SIMPLE:
             output = model.generate(
-                [simple_prompt(question)],
-                system_prompt=str(config.get("simple_system_prompt", "Answer the question concisely.")),
-                max_new_tokens=int(config.get("max_tokens", 1024)),
+                [simple_prompt(question, history=history)],
+                system_prompt=str(
+                    config.get(
+                        "simple_system_prompt",
+                        "Follow the user's response instructions."
+                        if detailed_answer
+                        else "Answer the question concisely.",
+                    )
+                ),
+                max_new_tokens=self._generation_max_tokens(question, config),
                 temperature=0.0,
             )
             raw_answer = output.text[0]
-            state.answer = retrieve_answer(raw_answer) or raw_answer
+            state.answer = retrieve_answer(raw_answer, full=detailed_answer) or raw_answer
             state.evidence = []
             state.citations = []
             state.context = ""
         else:
             if route == BM25_RETRIEVAL:
-                self._execute_single_hop(state, config, model, question)
+                self._execute_single_hop(state, config, model, question, history=history)
             elif route == TREE_RETRIEVAL:
                 reranker = self._resolve_reranker(config)
                 self._require_cross_encoder(reranker, config)
-                self._execute_tree(state, config, model, question, reranker)
+                self._execute_tree(state, config, model, question, reranker, history=history)
             else:  # defensive: apply_rules is total.
                 raise ValueError(f"Unsupported AdaptiveRAG route: {route}")
 
@@ -93,6 +111,13 @@ class AdaptiveRagExecutor:
             }
         )
         return state
+
+    @staticmethod
+    def _generation_max_tokens(question: str, config: dict[str, Any]) -> int:
+        configured = int(config.get("max_tokens", 1024))
+        if requires_detailed_answer(question):
+            return max(configured, int(config.get("detailed_max_tokens", 2048)))
+        return configured
 
     def _resolve_reranker(self, config: dict[str, Any]):
         if hasattr(self.reranker, "for_model"):
@@ -133,8 +158,13 @@ class AdaptiveRagExecutor:
         config: dict[str, Any],
         model: ApiLanguageModel,
         question: str,
+        *,
+        history: list[dict[str, str]],
     ) -> None:
-        rewritten_queries, rewrite_trace = MultiStrategyQueryRewriter(model).rewrite(question)
+        rewritten_queries, rewrite_trace = MultiStrategyQueryRewriter(model).rewrite(
+            question,
+            history=history,
+        )
         candidates = self.retriever.search_many(
             rewritten_queries,
             state.request.scope,
@@ -168,6 +198,7 @@ class AdaptiveRagExecutor:
             evidence,
             demo=demos[0] if demos else None,
             domain_postfix=str(config.get("domain_postfix", "")),
+            history=history,
         )
         output = model.generate(
             [prompt],
@@ -177,11 +208,12 @@ class AdaptiveRagExecutor:
                     "You are a domain RAG assistant. Ground factual claims in useful evidence.",
                 )
             ),
-            max_new_tokens=int(config.get("max_tokens", 1024)),
+            max_new_tokens=self._generation_max_tokens(question, config),
             temperature=0.0,
         )
         raw_answer = output.text[0]
-        state.answer = retrieve_answer(raw_answer) or raw_answer
+        detailed_answer = requires_detailed_answer(question)
+        state.answer = retrieve_answer(raw_answer, full=detailed_answer) or raw_answer
 
     def _execute_tree(
         self,
@@ -190,9 +222,17 @@ class AdaptiveRagExecutor:
         model: ApiLanguageModel,
         question: str,
         reranker,
+        *,
+        history: list[dict[str, str]],
     ) -> None:
+        history_text = conversation_history_text(history)
+        tree_question = (
+            f"Previous conversation:\n{history_text}\n\nCurrent question: {question}"
+            if history_text
+            else question
+        )
         candidates = self.retriever.search(
-            question,
+            tree_question,
             state.request.scope,
             state.request.workspace_id,
             top_k=int(config.get("tree_candidate_k", 40)),
@@ -216,9 +256,9 @@ class AdaptiveRagExecutor:
             ApiEntailmentJudge(model),
             config.get("tree", {}),
         )
-        state.answer, tree_trace = generator.generate(question, candidates)
+        state.answer, tree_trace = generator.generate(tree_question, candidates)
         state.trace[-1]["tree"] = tree_trace
-        reranked = self._rerank(question, candidates, config, reranker)
+        reranked = self._rerank(tree_question, candidates, config, reranker)
         evidence = reranked[: int(config.get("max_citations", 6))]
         state.trace[-1]["citation_count"] = len(evidence)
         state.evidence = evidence

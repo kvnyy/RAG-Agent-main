@@ -163,6 +163,10 @@ export function getChatRun(runId: string) {
   return request<ChatRun>(`/chat/runs/${runId}`);
 }
 
+export function listChatSessionRuns(sessionId: string) {
+  return request<ChatRun[]>(`/chat/sessions/${encodeURIComponent(sessionId)}/runs?limit=100`);
+}
+
 export async function streamRunEvents(
   runId: string,
   onEvent: (event: RunEvent) => void,

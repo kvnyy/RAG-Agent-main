@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 from .contracts import AdaptiveRagLanguageModelPort
+from .prompting import conversation_history_text
 
 REWRITE_STRATEGIES = (
     {
@@ -29,7 +30,7 @@ REWRITE_STRATEGIES = (
 STRATEGY_NAMES = frozenset(item["name"] for item in REWRITE_STRATEGIES)
 
 
-def rewrite_prompt(question: str) -> str:
+def rewrite_prompt(question: str, *, history: Sequence[dict[str, str]] = ()) -> str:
     strategy_text = "".join(
         f"\n### {item['name']} ###\n{item['description']}\n" for item in REWRITE_STRATEGIES
     )
@@ -37,9 +38,18 @@ def rewrite_prompt(question: str) -> str:
         f"{item['name']}: {item['guideline']}\n" for item in REWRITE_STRATEGIES
     )
     names = ", ".join(item["name"] for item in REWRITE_STRATEGIES)
+    history_text = conversation_history_text(history)
+    history_block = (
+        f"### Previous Conversation ###\n{history_text}\n"
+        "Resolve pronouns and references in the current question using this context. "
+        "Every rewritten query must be self-contained.\n\n"
+        if history_text
+        else ""
+    )
     return f"""### Instruction ###
 You will receive a user's question that requires retrieving relevant content through dense passage retrieval to provide an answer. There are now the following {len(REWRITE_STRATEGIES)} rewriting methods, {names}. Based on the characteristics of the query, please select some of the rewriting methods to rewrite the question.
 
+{history_block}
 {strategy_text}
 ### Guidelines ###
 {guideline_text}
@@ -79,9 +89,14 @@ class MultiStrategyQueryRewriter:
     def __init__(self, model: AdaptiveRagLanguageModelPort):
         self.model = model
 
-    def rewrite(self, question: str) -> tuple[list[tuple[str, str]], dict[str, Any]]:
+    def rewrite(
+        self,
+        question: str,
+        *,
+        history: Sequence[dict[str, str]] = (),
+    ) -> tuple[list[tuple[str, str]], dict[str, Any]]:
         output = self.model.generate(
-            [rewrite_prompt(question)],
+            [rewrite_prompt(question, history=history)],
             system_prompt="",
             max_new_tokens=512,
             temperature=0.0,

@@ -549,6 +549,16 @@ def create_chat_run(
     return _run_out(run)
 
 
+@router.get("/chat/sessions/{session_id}/runs", response_model=list[ChatRunOut])
+def list_chat_session_runs(
+    session_id: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    context: WorkspaceContext = Depends(context_dep),
+    container=Depends(container_dep),
+):
+    return [_run_out(item) for item in container.chat.list_session_runs(context, session_id, limit)]
+
+
 @router.get("/chat/runs/{run_id}", response_model=ChatRunOut)
 def get_chat_run(
     run_id: str,

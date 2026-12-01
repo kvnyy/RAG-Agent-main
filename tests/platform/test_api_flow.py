@@ -91,6 +91,23 @@ def test_end_to_end_multi_document_question_answering(platform_client: TestClien
     assert "event: run.completed" in events.text
     assert "event: stream.end" in events.text
 
+    followup = client.post(
+        "/api/v1/chat/runs",
+        json={
+            "question": "那电池呢？",
+            "scope": {"knowledge_base_ids": [kb_id]},
+            "session_id": "test-session",
+        },
+    )
+    assert followup.status_code == 202
+    history = client.get("/api/v1/chat/sessions/test-session/runs")
+    assert history.status_code == 200
+    assert [item["question"] for item in history.json()] == [
+        "标准保修期和电池保修期分别是多久？",
+        "那电池呢？",
+    ]
+    assert all(item["answer"] for item in history.json())
+
 
 def test_document_hash_is_idempotent(platform_client: TestClient):
     client = platform_client
