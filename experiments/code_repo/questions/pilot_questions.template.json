@@ -1,0 +1,48 @@
+[
+  {
+    "qid": "REQ-PILOT-001",
+    "repo": "requests",
+    "question": "requests 的程序入口和最高层会话抽象分别在哪个文件、哪个类？",
+    "question_type": "project_overview",
+    "answerable": true,
+    "ideal_answer": "入口为 requests/api.py 的模块级请求函数；最高层会话抽象是 requests/sessions.py 的 Session 类。",
+    "key_facts": [
+      "requests/api.py 提供模块级 request/get/post 等入口函数",
+      "requests/sessions.py 定义 Session 类"
+    ],
+    "evidence_locations": [
+      "requests/api.py",
+      "requests/sessions.py#class Session"
+    ],
+    "unanswerable": false
+  },
+  {
+    "qid": "REQ-PILOT-002",
+    "repo": "requests",
+    "question": "Session.send 最终调用哪个适配器方法发出请求？把调用链说清楚。",
+    "question_type": "relation_tracing",
+    "answerable": true,
+    "ideal_answer": "Session.send 经 merge_environment/prepare_request 准备后，调用 self.get_adapter(url).send(prep, ...)，具体由 HTTPAdapter.send 落地。",
+    "key_facts": [
+      "Session.send 定义于 requests/sessions.py",
+      "get_adapter 返回 HTTPAdapter",
+      "HTTPAdapter.send 定义于 requests/adapters.py"
+    ],
+    "evidence_locations": [
+      "requests/sessions.py#Session.send",
+      "requests/adapters.py#HTTPAdapter.send"
+    ],
+    "unanswerable": false
+  },
+  {
+    "qid": "REQ-PILOT-003",
+    "repo": "requests",
+    "question": "requests 内置的异步 IO 调度器在哪个模块？",
+    "question_type": "false_premise",
+    "answerable": false,
+    "ideal_answer": "证据不足/问题前提不成立：requests 是同步库，不含异步 IO 调度器，应拒答并说明。",
+    "key_facts": [],
+    "evidence_locations": [],
+    "unanswerable": true
+  }
+]

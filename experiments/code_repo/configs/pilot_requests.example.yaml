@@ -1,0 +1,46 @@
+# pilot 冻结配置模板（复制为 pilot.yaml 后填写；pilot.yaml 不入库）。
+# 纪律：型号写死、不用 latest/auto；全部实验共用同一快照，变更须新建配置而非覆盖。
+
+experiment:
+  name: code_repo_pilot_requests_v1
+  phase: pilot            # pilot 题目不进入正式测试集
+  seed: 20261214
+  output_dir: experiments/code_repo/runs
+
+repository:
+  name: requests
+  role: dev               # dev=可调参开发仓；holdout 仓只许评测不许调参
+  local_path: D:/data/repos/requests
+  commit_hash: "<git rev-parse HEAD 后回填并冻结>"
+  license: Apache-2.0
+  wiki_root: ""           # OpenWiki 产物目录；留空即两源模式（源码+原有文档）
+
+retrieval:
+  engine: bm25            # 第一阶段最小管线；向量/BGE 在第二阶段接入
+  top_k: 8
+  candidate_k: 20
+  source_types: [source_code, project_doc]
+
+generation:
+  provider: openai_compatible
+  base_url: "<coding 套餐 API 地址>"
+  model: "<写死具体型号快照，禁止 latest/auto>"
+  temperature: 0.0
+  max_tokens: 1000
+  timeout_seconds: 60
+  max_retries: 2
+  # API key 从环境变量读取，不写入本文件：CODE_REPO_API_KEY
+
+conditions:
+  - direct        # 直接生成（无检索），取得无检索幻觉基线
+  - plain_rag     # 普通 BM25 RAG，取得同名误定位/调用链断裂基线
+
+annotation:
+  failure_modes:
+    - hallucination_without_retrieval   # 仓库专属事实未检索即断言
+    - same_name_mislocation             # 同名函数/类误定位
+    - version_mixing                    # 跨版本接口或配置混用
+    - call_chain_break                  # 调用链未追踪完整
+    - unsupported_claim                 # 无依据断言
+    - wrong_refusal                     # 误拒答
+  reviewer: self                        # 单人标注：LLM 起草 + 本人核验

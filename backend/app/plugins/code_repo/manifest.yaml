@@ -1,0 +1,16 @@
+name: code_repo
+version: 0.1.0
+contract_version: "1.0"
+description: 面向公开 Python 仓库项目接手的可溯源问答域（结构感知路由、证据融合、IRCoT 适配）
+capabilities:
+  - domain.code_repo_qa
+workflows:
+  - code_repo_pilot_v1
+entry_stages:
+  - code_repo.routing
+knowledge_sources:
+  - source_code
+  - project_doc
+  - openwiki_wiki
+fallback:
+  openwiki_unavailable: 仅使用 source_code 与 project_doc 两源构建知识库
