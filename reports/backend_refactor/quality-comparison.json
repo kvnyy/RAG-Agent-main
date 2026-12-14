@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "date": "2026-12-01",
+  "review": "PASS for deterministic offline contract fixtures; no production quality claim",
+  "fixed_offline_comparison": {
+    "baseline": {
+      "documents": 2,
+      "parse_success_rate": 1.0,
+      "chunks": 2,
+      "retrieval_recall_at_1": 1.0,
+      "citation_correctness": null,
+      "model_calls": 0,
+      "retrieval_ms": 730.14,
+      "total_ms": 731.362
+    },
+    "current": {
+      "documents": 2,
+      "parse_success_rate": 1.0,
+      "chunks": 2,
+      "retrieval_recall_at_1": 1.0,
+      "citation_correctness": null,
+      "model_calls": 0,
+      "retrieval_ms": 593.22,
+      "total_ms": 594.358
+    },
+    "delta": {
+      "parse_success_rate": 0.0,
+      "retrieval_recall_at_1": 0.0,
+      "chunks": 0,
+      "model_calls": 0
+    },
+    "same_input": true,
+    "timing_note": "Wall-clock microbenchmarks are informational and noisy; no latency SLO/regression claim."
+  },
+  "standard_e2e_current": {
+    "documents": 1,
+    "parse_success_rate": 1.0,
+    "retrieval_recall_at_1": 1.0,
+    "citation_correctness": 1.0,
+    "citations": 1,
+    "error_rate": 0.0,
+    "model_calls": 0,
+    "end_to_end_ms": 998.319,
+    "workflow": "standard_v1",
+    "chat_model": "extractive",
+    "index_mode": "legacy_shared"
+  },
+  "adaptive_contract_fixture_comparison": {
+    "evaluation": {
+      "n": 2,
+      "answer_em": 100.0,
+      "answer_f1": 100.0,
+      "route_accuracy": 100.0,
+      "dimension_accuracy": {
+        "commonsense": null,
+        "temporal": null,
+        "specificity": null,
+        "precision": 100.0,
+        "ambiguity": null
+      },
+      "evidence_recall_at_10": 100.0,
+      "error_rate": 0.0,
+      "mean_latency_sec": 0.015,
+      "api_calls": 0,
+      "retrieval_rate": 50.0
+    },
+    "paired_comparison": {
+      "n": 2,
+      "accuracy_a": 100.0,
+      "accuracy_b": 100.0,
+      "difference_a_minus_b": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "mcnemar": {
+        "a_only": 0,
+        "b_only": 0,
+        "p_value": 1.0
+      },
+      "n_boot": 2000,
+      "seed": 42
+    }
+  },
+  "metric_coverage": {
+    "parse_success_rate": "fixed parser corpus + current Standard E2E",
+    "retrieval_recall": "fixed retrieval corpus + Adaptive contract fixture",
+    "routing": "two fixed Adaptive contract records; not a production routing evaluation",
+    "citation_correctness": "current Standard E2E quotes verified against persisted authoritative Chunk",
+    "error_rate": "Standard E2E and Adaptive contract fixture",
+    "pipeline_latency": "offline parser/retrieval timings, Standard E2E wall time, Adaptive fixed record latency; not comparable production SLO",
+    "model_calls": "zero because deterministic extractive/Fake fixtures"
+  },
+  "regressions": [],
+  "unmeasured": [
+    "real production model quality/cost/token usage",
+    "representative Adaptive routing corpus and statistical quality difference",
+    "PostgreSQL/Qdrant/MinIO/Redis latency and throughput",
+    "large corpus parser robustness"
+  ],
+  "commands": [
+    "python scripts/capture_rag_baseline.py --out reports/backend_refactor/current-quality.json",
+    "python scripts/evaluate_adaptive_rag_domain.py reports/backend_refactor/fixtures/adaptive-current.json --compare-b reports/backend_refactor/fixtures/adaptive-baseline.json --bootstrap 2000 --out reports/backend_refactor/adaptive-quality.json",
+    "isolated TestClient Standard upload -> index -> chat citation verification"
+  ]
+}

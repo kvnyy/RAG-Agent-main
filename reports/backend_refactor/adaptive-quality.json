@@ -1,0 +1,37 @@
+{
+  "evaluation": {
+    "n": 2,
+    "answer_em": 100.0,
+    "answer_f1": 100.0,
+    "route_accuracy": 100.0,
+    "dimension_accuracy": {
+      "commonsense": null,
+      "temporal": null,
+      "specificity": null,
+      "precision": 100.0,
+      "ambiguity": null
+    },
+    "evidence_recall_at_10": 100.0,
+    "error_rate": 0.0,
+    "mean_latency_sec": 0.015,
+    "api_calls": 0,
+    "retrieval_rate": 50.0
+  },
+  "paired_comparison": {
+    "n": 2,
+    "accuracy_a": 100.0,
+    "accuracy_b": 100.0,
+    "difference_a_minus_b": 0.0,
+    "ci95": [
+      0.0,
+      0.0
+    ],
+    "mcnemar": {
+      "a_only": 0,
+      "b_only": 0,
+      "p_value": 1.0
+    },
+    "n_boot": 2000,
+    "seed": 42
+  }
+}

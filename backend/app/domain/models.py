@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -91,6 +93,11 @@ class DocumentVersion:
     page_count: int = 0
     metadata: dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=utc_now)
+    canonical_key: str = ""
+    canonical_hash: str = ""
+    canonical_schema_version: str = ""
+    parser_name: str = ""
+    parser_version: str = ""
 
 
 @dataclass(slots=True)
@@ -105,6 +112,81 @@ class Chunk:
     page: int | None = None
     section: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    index_version_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.index_version_id == "":
+            raise ValueError("Chunk index ownership must be a stable ID or None")
+        if self.ordinal < 0:
+            raise ValueError("Chunk ordinal must be non-negative")
+
+    @classmethod
+    def create_index_owned(
+        cls, index_version_id: str, workspace_id: str, kb_id: str, document_id: str,
+        document_version_id: str, ordinal: int, text: str, chunker_hash: str,
+        *, page: int | None = None, section: str = "", metadata: dict[str, Any] | None = None,
+    ) -> "Chunk":
+        if not index_version_id or not chunker_hash:
+            raise ValueError("Owned chunks require index and chunker identities")
+        text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        identity = {
+            "index_version_id": index_version_id, "document_version_id": document_version_id,
+            "chunker_hash": chunker_hash, "ordinal": ordinal, "text_hash": text_hash,
+        }
+        chunk_id = hashlib.sha256(
+            json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return cls(
+            chunk_id, workspace_id, kb_id, document_id, document_version_id, ordinal, text,
+            page, section, dict(metadata or {}), index_version_id,
+        )
+
+
+@dataclass(slots=True)
+class OutboxMessage:
+    id: str
+    event_type: str
+    payload: dict[str, Any]
+    status: str = "pending"
+    attempts: int = 0
+    fencing_token: int = 0
+
+    def transition(self, target: str) -> None:
+        allowed = {
+            "pending": {"publishing", "failed"},
+            "publishing": {"published", "retry_scheduled", "failed"},
+            "retry_scheduled": {"publishing", "failed"},
+            "published": set(), "failed": set(),
+        }
+        if target not in allowed.get(self.status, set()):
+            raise ValueError(f"Invalid Outbox transition: {self.status} -> {target}")
+        self.status = target
+
+
+@dataclass(slots=True)
+class JobExecution:
+    event_id: str
+    event_type: str
+    aggregate_id: str
+    workspace_id: str
+    status: str = "leased"
+    attempt: int = 1
+    fencing_token: int = 1
+
+    @property
+    def terminal(self) -> bool:
+        return self.status in {"succeeded", "failed", "cancelled"}
+
+    def transition(self, target: str) -> None:
+        allowed = {
+            "leased": {"running", "cancelled"},
+            "running": {"succeeded", "retry_scheduled", "failed", "cancelled"},
+            "retry_scheduled": {"leased", "failed", "cancelled"},
+            "succeeded": set(), "failed": set(), "cancelled": set(),
+        }
+        if target not in allowed.get(self.status, set()):
+            raise ValueError(f"Invalid JobExecution transition: {self.status} -> {target}")
+        self.status = target
 
 
 class JobStatus(StrEnum):
@@ -127,6 +209,8 @@ class IngestionJob:
     error: str = ""
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
+    document_version_id: str = ""
+    config_snapshot: dict[str, Any] = field(default_factory=dict)
 
 
 class IndexStatus(StrEnum):
@@ -149,6 +233,20 @@ class IndexVersion:
     created_at: datetime = field(default_factory=utc_now)
     activated_at: datetime | None = None
     error: str = ""
+    input_hash: str = ""
+    input_source: str = "snapshot"
+
+
+@dataclass(frozen=True, slots=True)
+class IndexVersionSource:
+    index_version_id: str
+    document_version_id: str
+    position: int
+    canonical_hash: str
+
+    def __post_init__(self) -> None:
+        if self.position < 0 or not self.document_version_id or not self.canonical_hash:
+            raise ValueError("Invalid frozen index source")
 
 
 @dataclass(slots=True)
@@ -260,6 +358,16 @@ class ChatRun:
     error: str = ""
     created_at: datetime = field(default_factory=utc_now)
     completed_at: datetime | None = None
+    lease_owner: str = ""
+    lease_until: datetime | None = None
+    fencing_token: int = 0
+
+    def validate_terminal(self) -> None:
+        if self.status in {"succeeded", "failed", "cancelled"}:
+            if self.completed_at is None:
+                raise ValueError("Terminal ChatRun requires completed_at")
+            if self.status == "succeeded" and not self.answer:
+                raise ValueError("Succeeded ChatRun requires an answer")
 
 
 @dataclass(slots=True)

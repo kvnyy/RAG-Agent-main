@@ -109,3 +109,37 @@ class LexicalReranker:
             exact = 0.1 if query.strip() and query.strip() in text else 0.0
             scores.append(overlap + exact)
         return scores
+
+class EmbeddingAdapter:
+    def __init__(self, embedding, *, model_id: str = ""):
+        self.embedding = embedding
+        self.model_id = model_id or getattr(embedding, "model", embedding.__class__.__name__)
+        self.dimensions = int(embedding.dimensions)
+
+    def embed_texts(self, texts):
+        vectors = self.embedding.embed_texts(texts)
+        invalid = [len(vector) for vector in vectors if len(vector) != self.dimensions]
+        if invalid:
+            raise ValueError(f"Embedding dimension mismatch: expected {self.dimensions}, got {invalid[0]}")
+        return vectors
+
+    def embed_query(self, query):
+        vector = self.embedding.embed_query(query)
+        if len(vector) != self.dimensions:
+            raise ValueError(f"Embedding dimension mismatch: expected {self.dimensions}, got {len(vector)}")
+        return vector
+
+
+class RerankerAdapter:
+    def __init__(self, reranker, *, model_id: str = "", production: bool = False):
+        if production and isinstance(reranker, LexicalReranker):
+            raise ValueError("Lexical development fallback cannot replace a production CrossEncoder")
+        self.reranker = reranker
+        self.model_id = model_id or reranker.__class__.__name__
+        self.score_semantics = "higher_is_more_relevant"
+
+    def score(self, query, texts):
+        scores = list(self.reranker.score(query, texts))
+        if len(scores) != len(texts):
+            raise ValueError("Reranker score count differs from text count")
+        return [float(score) for score in scores]

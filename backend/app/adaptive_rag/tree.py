@@ -42,6 +42,7 @@ class TreeNode:
     is_terminal: bool = False
     sampling_prob: float = 1.0
     grouped_actions: list[str] = field(default_factory=list)
+    evidence_ids: tuple[str, ...] = ()
     children: list["TreeNode"] | None = None
     cum_rewards: list[float] = field(default_factory=list)
     reward: float = field(init=False)
@@ -208,6 +209,7 @@ class TreeWorldModel:
         temperature: float = 0.6,
         early_stop_base: int = 2,
         early_stop_threshold: float = 0.5,
+        context_top_k: int = 3,
         seed: int = 42,
     ):
         self.model = model
@@ -217,6 +219,7 @@ class TreeWorldModel:
         self.temperature = temperature
         self.early_stop_base = early_stop_base
         self.early_stop_threshold = early_stop_threshold
+        self.context_top_k = context_top_k
         self.random = random.Random(seed)
         self.question = ""
 
@@ -231,19 +234,25 @@ class TreeWorldModel:
         grouped_actions: list[str],
         documents: Sequence[Evidence],
     ) -> tuple[list[SubResult], dict[str, float], dict[str, Any]]:
-        answers: dict[str, list[str]] = defaultdict(list)
+        answers: dict[str, list[tuple[str, tuple[str, ...]]]] = defaultdict(list)
         sampled: list[dict[str, Any]] = []
         last_output = ""
+        last_evidence_ids: tuple[str, ...] = ()
         choices = grouped_actions or [action]
         for batch_start in range(0, self.n_confidence, self.early_stop_base):
             batch_end = min(batch_start + self.early_stop_base, self.n_confidence)
             prompts = []
+            prompt_evidence_ids: list[tuple[str, ...]] = []
             for start in range(batch_start, batch_end, self.batch_size):
                 sample_count = min(self.batch_size, batch_end - start)
                 selected_action = self.random.choice(choices)
-                top_docs = self.reranker.rank(selected_action, documents, 3)
+                top_docs = self.reranker.rank(selected_action, documents, self.context_top_k)
                 prompt = subanswer_prompt(self.question, state, selected_action, top_docs)
+                evidence_ids = tuple(
+                    str(item.metadata.get("evidence_id", item.chunk_id)) for item in top_docs
+                )
                 prompts.extend([prompt] * sample_count)
+                prompt_evidence_ids.extend([evidence_ids] * sample_count)
             if not prompts:
                 continue
             output = self.model.generate(
@@ -254,15 +263,18 @@ class TreeWorldModel:
                 temperature=self.temperature,
                 top_p=0.95,
             )
-            for text in output.text:
+            for text, evidence_ids in zip(output.text, prompt_evidence_ids, strict=True):
                 text = text.strip()
                 last_output = text
+                last_evidence_ids = evidence_ids
                 if len(text) > 4096:
                     continue
                 answer = retrieve_answer(text)
-                sampled.append({"raw": text, "answer": answer})
+                sampled.append({
+                    "raw": text, "answer": answer, "context_evidence_ids": evidence_ids,
+                })
                 if answer is not None:
-                    answers[answer].append(text)
+                    answers[answer].append((text, evidence_ids))
             if answers:
                 ordered = sorted(answers.items(), key=lambda item: len(item[1]), reverse=True)
                 confidence_ratio = len(ordered[0][1]) / batch_end
@@ -271,10 +283,11 @@ class TreeWorldModel:
                     break
         if answers:
             ordered = sorted(answers.items(), key=lambda item: len(item[1]), reverse=True)
-            selected = ordered[0][1][0]
+            selected, used_evidence_ids = ordered[0][1][0]
             confidence = len(ordered[0][1]) / sum(len(items) for items in answers.values())
         else:
             selected = last_output
+            used_evidence_ids = last_evidence_ids
             confidence = 0.0
         new_state = [*state, SubResult(action, selected, confidence)]
         trace = {
@@ -283,6 +296,8 @@ class TreeWorldModel:
             "samples": sampled,
             "confidence": confidence,
             "answer_counts": {key: len(value) for key, value in answers.items()},
+            "context_evidence_ids": used_evidence_ids,
+            "used_evidence_ids": used_evidence_ids,
         }
         return new_state, {"confidence": confidence}, trace
 
@@ -354,6 +369,7 @@ class MctsSe:
             node.state, aux, trace = self.world.step(
                 node.parent.state, node.action, node.grouped_actions, documents
             )
+            node.evidence_ids = tuple(trace.get("used_evidence_ids", ()))
             node.reward, node.reward_details = self.config.reward(
                 r_useful=node.fast_reward_details["r_useful"], confidence=aux["confidence"]
             )
@@ -448,6 +464,7 @@ class MctsSe:
             "visits": len(node.cum_rewards),
             "sampling_prob": node.sampling_prob,
             "terminal": node.is_terminal,
+            "used_evidence_ids": node.evidence_ids,
         }
 
 
@@ -469,6 +486,7 @@ class TreeRetrievalGenerator:
             temperature=float(values.get("temperature", 0.6)),
             early_stop_base=int(values.get("early_stop_base", 2)),
             early_stop_threshold=float(values.get("early_stop_threshold", 0.5)),
+            context_top_k=int(values.get("context_top_k", 3)),
             seed=int(values.get("seed", 42)),
         )
         self.config = TreeSearchConfig(
@@ -490,11 +508,19 @@ class TreeRetrievalGenerator:
         terminal = result["terminal_state"]
         full_answer = terminal[-1].sub_answer
         prediction = retrieve_answer(full_answer) or full_answer
+        evidence_ids = tuple(dict.fromkeys(
+            evidence_id
+            for node in result["path"]
+            for evidence_id in node.evidence_ids
+        ))
         return prediction, {
             "cum_reward": result["cum_reward"],
             "aggregated_result": result["aggregated_result"],
             "aggregation_scores": result["aggregation_scores"],
             "terminal_path": [MctsSe._node_trace(node) for node in result["path"]],
+            "context_evidence_ids": evidence_ids,
+            "used_evidence_ids": evidence_ids,
+            "budget": {"depth_limit": self.config.depth_limit, "n_iters": self.n_iters},
             "trace": search.traces,
             "rerank_calls": self.reranker.calls,
             "entailment_calls": self.config.entailment_calls,

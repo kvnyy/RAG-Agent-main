@@ -8,8 +8,8 @@ from ..domain.ports import EmbeddingResolverPort, RepositoryPort, VectorIndexPor
 from .contracts import AdaptiveRagLanguageModelPort
 
 
-class DomainDenseRetriever:
-    """Dense-only retrieval. No sparse index, lexical fusion or RRF is used."""
+class LegacyDomainDenseRetriever:
+    """Compatibility adapter for legacy RagStage tests; production uses DomainDenseRetriever."""
 
     def __init__(
         self,
@@ -94,6 +94,7 @@ class DomainDenseRetriever:
         workspace_id: str,
         *,
         top_k_per_query: int = 10,
+        minimum_score: float | None = None,
     ) -> list[Evidence]:
         unique: dict[str, Evidence] = {}
         for strategy, query in rewritten_queries:
@@ -114,7 +115,68 @@ class DomainDenseRetriever:
                         "source_queries": previous.metadata["source_queries"],
                     }
                     unique[item.chunk_id] = item
-        return list(unique.values())
+        return [
+            item for item in unique.values()
+            if minimum_score is None or item.score >= minimum_score
+        ]
+
+
+class DomainDenseRetriever:
+    """Adaptive retrieval on the shared ResolvedScope, Retriever and PostProcessor contracts."""
+
+    def __init__(self, retriever, postprocessor=None):
+        self.retriever = retriever
+        self.postprocessor = postprocessor
+
+    @staticmethod
+    def _domain(candidate) -> Evidence:
+        return Evidence(
+            chunk_id=candidate.chunk_id, document_id=candidate.document_id,
+            document_version_id=candidate.document_version_id,
+            document_name=candidate.document_name, text=candidate.text,
+            score=candidate.normalized_score, page=candidate.page, section=candidate.section,
+            metadata={
+                **dict(candidate.metadata), "evidence_id": candidate.evidence_id,
+                "dense_score": candidate.raw_score,
+                "source_queries": [dict(candidate.provenance)],
+            },
+        )
+
+    def _run(self, rewritten_queries, scope, workspace_id, top_k, candidate_limit, minimum_score=None):
+        from ..rag.contracts.retrieval import ResolvedScope, RetrievalPlan
+        from ..rag.retrieval.postprocessors.pipeline import PostProcessorPipeline
+        if not isinstance(scope, ResolvedScope) or scope.workspace_id != workspace_id:
+            raise ValueError("Adaptive retrieval requires the Application-resolved scope")
+        queries = tuple(query for _strategy, query in rewritten_queries)
+        strategies = {query: strategy for strategy, query in rewritten_queries}
+        plan = RetrievalPlan(
+            original_question=queries[0], queries=queries, route="adaptive", scope=scope,
+            top_k=top_k, candidate_limit=candidate_limit,
+            metadata={"strategies": strategies},
+        )
+        candidates = self.retriever.retrieve(plan)
+        processor = self.postprocessor or PostProcessorPipeline(
+            candidate_limit=top_k, minimum_score=minimum_score, fusion_strategy="max",
+        )
+        result = processor.process(candidates, plan)
+        evidence = []
+        for candidate in result.candidates:
+            item = self._domain(candidate)
+            query = str(candidate.provenance.get("query", ""))
+            item.metadata["strategy"] = strategies.get(query, "dense")
+            evidence.append(item)
+        return evidence
+
+    def search(self, query: str, scope, workspace_id: str, top_k: int = 10) -> list[Evidence]:
+        return self._run((("tree", query),), scope, workspace_id, top_k, top_k)
+
+    def search_many(
+        self, rewritten_queries: Sequence[tuple[str, str]], scope, workspace_id: str,
+        *, top_k_per_query: int = 10, minimum_score: float | None = None,
+    ) -> list[Evidence]:
+        return self._run(
+            rewritten_queries, scope, workspace_id, top_k_per_query, top_k_per_query, minimum_score,
+        )
 
 
 class ApiEntailmentJudge:

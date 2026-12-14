@@ -31,8 +31,8 @@ def _rrf(ranked_lists: list[list[str]], k: int = 60) -> list[tuple[str, float]]:
     return sorted(scores.items(), key=lambda item: item[1], reverse=True)
 
 
-def _point_id(chunk_id: str) -> str:
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"rag-chunk:{chunk_id}"))
+def _point_id(index_version_id: str, chunk_id: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"rag-index:{index_version_id}:chunk:{chunk_id}"))
 
 
 class MemoryVectorIndex:
@@ -54,7 +54,7 @@ class MemoryVectorIndex:
     def upsert(self, index_version_id: str, records: Sequence[dict[str, Any]]) -> None:
         with self._lock:
             for record in records:
-                self.records[record["chunk_id"]] = {
+                self.records[f"{index_version_id}:{record['chunk_id']}"] = {
                     **record,
                     "tokens": record.get("tokens") or lexical_tokens(record["text"]),
                     "index_version_id": index_version_id,
@@ -97,6 +97,29 @@ class MemoryVectorIndex:
             ),
             key=lambda item: item[1],
             reverse=True,
+        )[: max(0, limit)]
+        return [{"chunk_id": chunk_id, "score": float(score)} for chunk_id, score in ranked]
+
+
+    def search_vector(
+        self,
+        query_vector: Sequence[float],
+        index_version_ids: Sequence[str],
+        document_version_ids: Sequence[str],
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        if not index_version_ids or not document_version_ids:
+            return []
+        allowed_indexes = set(index_version_ids)
+        allowed_versions = set(document_version_ids)
+        candidates = [
+            record for record in self.records.values()
+            if record.get("index_version_id") in allowed_indexes
+            and record.get("document_version_id") in allowed_versions
+        ]
+        ranked = sorted(
+            ((str(item["chunk_id"]), _cosine(query_vector, item["dense_vector"])) for item in candidates),
+            key=lambda item: item[1], reverse=True,
         )[: max(0, limit)]
         return [{"chunk_id": chunk_id, "score": float(score)} for chunk_id, score in ranked]
 
@@ -244,7 +267,7 @@ class QdrantVectorIndex:
             sparse = sparse_vector(record["text"])
             points.append(
                 models.PointStruct(
-                    id=_point_id(record["chunk_id"]),
+                    id=_point_id(index_version_id, record["chunk_id"]),
                     vector={
                         "dense": record["dense_vector"],
                         "sparse": models.SparseVector(
@@ -327,6 +350,30 @@ class QdrantVectorIndex:
             for point in response.points
         ]
 
+
+    def search_vector(
+        self,
+        query_vector: Sequence[float],
+        index_version_ids: Sequence[str],
+        document_version_ids: Sequence[str],
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        models = self._models()
+        if not index_version_ids or not document_version_ids:
+            return []
+        query_filter = models.Filter(must=[
+            models.FieldCondition(key="index_version_id", match=models.MatchAny(any=list(index_version_ids))),
+            models.FieldCondition(key="document_version_id", match=models.MatchAny(any=list(document_version_ids))),
+        ])
+        response = self._get_client().query_points(
+            collection_name=self.collection, query=list(query_vector), using="dense",
+            query_filter=query_filter, limit=limit, with_payload=True,
+        )
+        return [
+            {"chunk_id": str(point.payload.get("chunk_id", point.id)), "score": float(point.score or 0.0)}
+            for point in response.points
+        ]
+
     def search(
         self,
         query: str,
@@ -399,3 +446,34 @@ def create_vector_index(settings, embedding=None) -> MemoryVectorIndex | QdrantV
     if embedding is not None:
         index.embedding = embedding
     return index
+
+class VectorStoreAdapter:
+    def __init__(self, index):
+        self.index = index
+
+    def upsert(self, index_version_id, records):
+        self.index.upsert(index_version_id, records)
+
+    def delete_index(self, index_version_id):
+        self.index.delete_index(index_version_id)
+
+    def search(self, query_vector, scope, limit=30):
+        return self.index.search_vector(
+            query_vector, scope.index_version_ids, scope.document_version_ids, limit,
+        )
+
+    def health(self):
+        return bool(self.index.health())
+
+def vector_count(index, index_version_id: str) -> int:
+    if isinstance(index, MemoryVectorIndex):
+        return sum(1 for item in index.records.values() if item.get("index_version_id") == index_version_id)
+    models = index._models()
+    result = index._get_client().count(
+        collection_name=index.collection,
+        count_filter=models.Filter(must=[models.FieldCondition(
+            key="index_version_id", match=models.MatchValue(value=index_version_id),
+        )]),
+        exact=True,
+    )
+    return int(result.count)

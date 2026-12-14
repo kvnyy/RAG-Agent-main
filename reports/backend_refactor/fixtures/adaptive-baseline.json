@@ -1,0 +1,48 @@
+[
+  {
+    "id": "direct",
+    "prediction": "two years",
+    "answers": [
+      "two years"
+    ],
+    "retrieval_type": "Simple",
+    "gold_route": "Simple",
+    "predicted_dimensions": {
+      "precision": "high"
+    },
+    "gold_dimensions": {
+      "precision": "high"
+    },
+    "retrieved_chunk_ids": [],
+    "gold_chunk_ids": [],
+    "latency_sec": 0.01,
+    "usage": {
+      "api_calls": 0
+    }
+  },
+  {
+    "id": "single",
+    "prediction": "two years",
+    "answers": [
+      "two years"
+    ],
+    "retrieval_type": "BM25-Retrieval",
+    "gold_route": "BM25-Retrieval",
+    "predicted_dimensions": {
+      "precision": "high"
+    },
+    "gold_dimensions": {
+      "precision": "high"
+    },
+    "retrieved_chunk_ids": [
+      "c1"
+    ],
+    "gold_chunk_ids": [
+      "c1"
+    ],
+    "latency_sec": 0.02,
+    "usage": {
+      "api_calls": 0
+    }
+  }
+]

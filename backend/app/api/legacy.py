@@ -9,7 +9,6 @@ from pydantic import BaseModel
 
 from ..domain.errors import NotFoundError
 from ..domain.models import DocumentStatus, JobStatus, RunScope, WorkspaceContext
-from ..plugins.legal_lease_risk.pack import LegalLeaseRiskPack
 from .deps import context_dep
 from .routes import _doc_out
 
@@ -63,17 +62,6 @@ def legacy_chat(
     request: LegacyChatRequest,
     context: WorkspaceContext = Depends(context_dep),
 ):
-    if request.contract_text.strip() and any(
-        word in request.user_input for word in ("合同", "条款", "审查", "分析", "风险", "预览", "扫描")
-    ):
-        result = LegalLeaseRiskPack().scan(request.contract_text)
-        return {
-            "answer": json.dumps(result, ensure_ascii=False),
-            "tool_used": "legal_lease_risk.scan",
-            "step_count": 1,
-            "success": True,
-            "sources": [],
-        }
     answer = _legacy_ask(
         LegacyAskRequest(question=request.user_input, session_id="legacy-chat"),
         context,

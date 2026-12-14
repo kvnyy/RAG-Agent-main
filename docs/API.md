@@ -73,4 +73,5 @@ API 前缀为 `/api/v1`，错误响应统一为：
 - `GET /health`
 - `GET /status`
 
-合同文本审查通过 `legal_lease_risk` 领域包执行，响应保持旧 JSON 结构。
+`/chat` 与 `/ask` 统一走平台 RAG 问答工作流，响应保持旧 JSON 结构；
+代码仓库接手问答由 `code_repo` 领域包承载。

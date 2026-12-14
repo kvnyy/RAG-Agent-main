@@ -3,20 +3,22 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from ..domain.errors import ConflictError, NotFoundError, ValidationError
+from ..domain.errors import ConflictError, FencingError, NotFoundError, ValidationError
 from ..domain.models import (
     ChatRun,
     DocumentStatus,
     RagRequest,
     RagState,
     Role,
+    RunEvent,
     RunScope,
     WorkspaceContext,
     utc_now,
 )
 from ..domain.ports import JobDispatcherPort, RepositoryPort
-from ..plugins.registry import PluginRegistry, run_workflow, validate_workflow
+from ..rag.workflows.runtime import WorkflowCatalog, WorkflowRuntime
 from .common import EventWriter, new_id, require_role
+from .configuration import _thaw, workflow_preset
 
 
 class ChatService:
@@ -24,13 +26,15 @@ class ChatService:
         self,
         repository: RepositoryPort,
         dispatcher: JobDispatcherPort,
-        registry: PluginRegistry,
+        workflow_runtime: WorkflowRuntime,
         events: EventWriter,
+        workflow_catalog: WorkflowCatalog,
     ):
         self.repository = repository
         self.dispatcher = dispatcher
-        self.registry = registry
+        self.workflow_runtime = workflow_runtime
         self.events = events
+        self.workflow_catalog = workflow_catalog
 
     def create_run(
         self,
@@ -84,16 +88,19 @@ class ChatService:
             ),
             "generation_mode": generation_mode,
         }
+        preset_name = profile_overrides.get("preset", "") if profile_overrides else ""
+        base_definition = _thaw(workflow_preset(preset_name).config) if preset_name else workflow.config
         workflow_definition = self._apply_profile_defaults(
-            workflow.config,
+            base_definition,
             retrieval.config if retrieval else {},
             model_profile.config if model_profile else {},
             prompt_profile.config if prompt_profile else {},
             max_context_tokens,
         )
+        self.workflow_catalog.validate(workflow_definition)
         snapshot = {
             "workflow_id": workflow.id,
-            "workflow_name": workflow.name,
+            "workflow_name": f"preset:{preset_name}" if preset_name else workflow.name,
             "workflow": workflow_definition,
             "retrieval_id": retrieval.id if retrieval else "",
             "model_profile_id": model_profile.id if model_profile else "",
@@ -111,29 +118,25 @@ class ChatService:
             status="queued",
             config_snapshot_id=workflow.id,
         )
-        self.repository.save_chat_run(run)
-        self.events.emit(
-            run.id,
-            "run.started",
+        started = RunEvent(
+            new_id("evt"), run.id, 1, "run.started",
             {
-                "run_id": run.id,
-                "session_id": run.session_id,
-                "workflow": workflow.name,
-                "scope": asdict(scope),
+                "run_id": run.id, "session_id": run.session_id,
+                "workflow": snapshot["workflow_name"], "scope": asdict(scope),
             },
         )
         payload = {"run_id": run.id, "workspace_id": context.workspace_id}
         event_id = new_id("out")
-        self.repository.append_outbox(event_id, "chat_run", payload)
+        self.repository.create_chat_run(run, started, event_id=event_id, payload=payload)
         self.dispatcher.submit(event_id, "chat_run", payload)
         self.repository.mark_outbox_done(event_id)
         return run
 
-    def run(self, run_id: str, workspace_id: str) -> None:
+    def run(self, run_id: str, workspace_id: str, fencing_token: int | None = None) -> None:
         run = self.repository.get_chat_run(run_id, workspace_id)
         if run is None:
             raise NotFoundError("问答运行不存在")
-        if run.status in {"succeeded", "failed"}:
+        if run.status in {"succeeded", "failed", "cancelled"}:
             return
         run.status = "running"
         self.repository.save_chat_run(run)
@@ -179,51 +182,50 @@ class ChatService:
                 event_sink=lambda event_type, data: self.events.emit(run.id, event_type, data),
             )
             workflow = snapshot.get("workflow", {})
-            state = run_workflow(workflow, state, self.registry)
-            for citation in state.citations:
-                self.events.emit(run.id, "citation", asdict(citation))
+            state = self.workflow_runtime.run(workflow, state, model_profile)
+            completion_events = [
+                RunEvent(new_id("evt"), run.id, 0, "citation", asdict(citation))
+                for citation in state.citations
+            ]
             answer = state.answer.strip() or "没有生成可用回答。"
             if not state.answer_streamed:
                 for start in range(0, len(answer), 80):
-                    self.events.emit(run.id, "answer.delta", {"delta": answer[start : start + 80]})
-            self.events.emit(run.id, "answer.completed", {"answer": answer})
+                    completion_events.append(RunEvent(
+                        new_id("evt"), run.id, 0, "answer.delta", {"delta": answer[start : start + 80]},
+                    ))
+            completion_events.append(RunEvent(
+                new_id("evt"), run.id, 0, "answer.completed", {"answer": answer},
+            ))
             run.answer = answer
             run.citations = [asdict(item) for item in state.citations]
             run.status = "succeeded"
             run.completed_at = utc_now()
             duration_ms = max(
-                0,
-                int((run.completed_at - execution_started).total_seconds() * 1000),
+                0, int((run.completed_at - execution_started).total_seconds() * 1000),
             )
-            self.repository.save_chat_run(run)
-            self.events.emit(
-                run.id,
-                "run.completed",
+            completion_events.append(RunEvent(
+                new_id("evt"), run.id, 0, "run.completed",
                 {
-                    "status": "succeeded",
-                    "citations": len(state.citations),
-                    "retrieval_rounds": state.retrieval_rounds,
-                    "duration_ms": duration_ms,
-                    "generation_mode": snapshot.get("model", {}).get(
-                        "generation_mode",
-                        "local",
-                    ),
-                    "model_name": snapshot.get("model", {}).get(
-                        "model_name",
-                        "本地知识引擎",
-                    ),
-                    "model_backend": snapshot.get("model", {}).get(
-                        "backend",
-                        "extractive",
-                    ),
+                    "status": "succeeded", "citations": len(state.citations),
+                    "retrieval_rounds": state.retrieval_rounds, "duration_ms": duration_ms,
+                    "generation_mode": snapshot.get("model", {}).get("generation_mode", "local"),
+                    "model_name": snapshot.get("model", {}).get("model_name", "本地知识引擎"),
+                    "model_backend": snapshot.get("model", {}).get("backend", "extractive"),
                 },
-            )
+            ))
+            # Answer and all completion events share one conditional transaction.
+            self.repository.complete_chat_run(run, completion_events, fencing_token=fencing_token)
+        except FencingError:
+            raise
         except Exception as exc:
             run.status = "failed"
             run.error = str(exc)
             run.completed_at = utc_now()
-            self.repository.save_chat_run(run)
-            self.events.emit(run.id, "error", {"message": str(exc)})
+            self.repository.complete_chat_run(
+                run,
+                [RunEvent(new_id("evt"), run.id, 0, "error", {"message": str(exc)})],
+                fencing_token=fencing_token,
+            )
             raise
 
     def get_run(self, context: WorkspaceContext, run_id: str) -> ChatRun:
@@ -255,7 +257,7 @@ class ChatService:
             if profile is None or profile.profile_type != "workflow":
                 raise NotFoundError("工作流配置不存在")
             try:
-                validate_workflow(profile.config, self.registry)
+                self.workflow_catalog.validate(profile.config)
             except ValueError as exc:
                 raise ConflictError(str(exc)) from exc
             return profile
@@ -263,7 +265,7 @@ class ChatService:
         if profile is None:
             raise ConflictError("没有激活的问答工作流")
         try:
-            validate_workflow(profile.config, self.registry)
+            self.workflow_catalog.validate(profile.config)
         except ValueError as exc:
             raise ConflictError(f"当前工作流不可用: {exc}") from exc
         return profile

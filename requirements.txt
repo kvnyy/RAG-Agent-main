@@ -8,12 +8,8 @@ rank-bm25
 jieba
 pypdf
 pdfplumber
-cnocr
-pdf2image
 openai
 python-dotenv
-langgraph
 typing_extensions
-streamlit
 requests
 python-docx

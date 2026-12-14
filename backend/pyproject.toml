@@ -53,3 +53,35 @@ forbidden_modules = [
   "langgraph",
   "openai",
 ]
+
+[[tool.importlinter.contracts]]
+name = "RAG framework is independent"
+type = "forbidden"
+source_modules = ["backend.app.rag"]
+forbidden_modules = [
+  "backend.app.api",
+  "backend.app.application",
+  "backend.app.infrastructure",
+  "backend.app.bootstrap",
+  "backend.app.adaptive_rag",
+  "backend.app.plugins",
+  "fastapi",
+  "sqlalchemy",
+  "qdrant_client",
+  "langgraph",
+  "openai",
+]
+
+[[tool.importlinter.contracts]]
+name = "Algorithms and plugins do not depend on adapters or composition"
+type = "forbidden"
+source_modules = ["backend.app.adaptive_rag", "backend.app.plugins"]
+forbidden_modules = [
+  "backend.app.api",
+  "backend.app.infrastructure",
+  "backend.app.bootstrap",
+  "fastapi",
+  "sqlalchemy",
+  "qdrant_client",
+  "openai",
+]

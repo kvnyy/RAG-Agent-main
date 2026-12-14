@@ -7,12 +7,14 @@ from sqlalchemy import (
     JSON,
     Boolean,
     DateTime,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     create_engine,
     event,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -71,6 +73,9 @@ class DocumentModel(Base):
 
 class DocumentVersionModel(Base):
     __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version", name="uq_document_version_number"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     document_id: Mapped[str] = mapped_column(String(64), index=True)
@@ -81,10 +86,27 @@ class DocumentVersionModel(Base):
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    canonical_key: Mapped[str] = mapped_column(String(1000), default="")
+    canonical_hash: Mapped[str] = mapped_column(String(64), default="")
+    canonical_schema_version: Mapped[str] = mapped_column(String(16), default="")
+    parser_name: Mapped[str] = mapped_column(String(200), default="")
+    parser_version: Mapped[str] = mapped_column(String(64), default="")
 
 
 class ChunkModel(Base):
     __tablename__ = "chunks"
+    __table_args__ = (
+        Index(
+            "uq_chunk_legacy_ordinal", "document_version_id", "ordinal", unique=True,
+            sqlite_where=text("index_version_id IS NULL"),
+            postgresql_where=text("index_version_id IS NULL"),
+        ),
+        Index(
+            "uq_chunk_index_ordinal", "index_version_id", "document_version_id", "ordinal", unique=True,
+            sqlite_where=text("index_version_id IS NOT NULL"),
+            postgresql_where=text("index_version_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(String(64), index=True)
@@ -96,6 +118,7 @@ class ChunkModel(Base):
     page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     section: Mapped[str] = mapped_column(String(500), default="")
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    index_version_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
 
 class IngestionJobModel(Base):
@@ -111,10 +134,19 @@ class IngestionJobModel(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    document_version_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    config_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 class IndexVersionModel(Base):
     __tablename__ = "index_versions"
+    __table_args__ = (
+        Index(
+            "uq_index_version_one_active", "kb_id", unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(String(64), index=True)
@@ -126,6 +158,20 @@ class IndexVersionModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str] = mapped_column(Text, default="")
+    input_hash: Mapped[str] = mapped_column(String(64), default="")
+    input_source: Mapped[str] = mapped_column(String(32), default="snapshot")
+
+
+class IndexVersionSourceModel(Base):
+    __tablename__ = "index_version_sources"
+    __table_args__ = (
+        UniqueConstraint("index_version_id", "position", name="uq_index_source_position"),
+    )
+
+    index_version_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    document_version_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    canonical_hash: Mapped[str] = mapped_column(String(64))
 
 
 class ConfigProfileModel(Base):
@@ -162,10 +208,14 @@ class ChatRunModel(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_owner: Mapped[str] = mapped_column(String(128), default="")
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fencing_token: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class RunEventModel(Base):
     __tablename__ = "run_events"
+    __table_args__ = (UniqueConstraint("run_id", "sequence", name="uq_run_event_sequence"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     run_id: Mapped[str] = mapped_column(String(64), index=True)
@@ -204,9 +254,47 @@ class OutboxModel(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     event_type: Mapped[str] = mapped_column(String(64), index=True)
     payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    schema_version: Mapped[str] = mapped_column(String(16), default="1.0")
+    idempotency_key: Mapped[str] = mapped_column(String(200), default="", index=True)
+    aggregate_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    trace_id: Mapped[str] = mapped_column(String(128), default="")
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_owner: Mapped[str] = mapped_column(String(128), default="")
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fencing_token: Mapped[int] = mapped_column(Integer, default=0)
+    error_code: Mapped[str] = mapped_column(String(100), default="")
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class JobExecutionModel(Base):
+    __tablename__ = "job_executions"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), index=True)
+    schema_version: Mapped[str] = mapped_column(String(16), default="1.0")
+    idempotency_key: Mapped[str] = mapped_column(String(200), default="", index=True)
+    aggregate_id: Mapped[str] = mapped_column(String(64), index=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="leased", index=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    lease_owner: Mapped[str] = mapped_column(String(128), default="")
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fencing_token: Mapped[int] = mapped_column(Integer, default=1)
+    trace_id: Mapped[str] = mapped_column(String(128), default="")
+    error_code: Mapped[str] = mapped_column(String(100), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 def create_database(database_url: str):
@@ -228,3 +316,45 @@ def create_database(database_url: str):
 
     Base.metadata.create_all(engine)
     return engine, sessionmaker(engine, expire_on_commit=False)
+
+class SqlAlchemyUnitOfWork:
+    """Explicit transaction boundary for new application use cases.
+
+    Legacy repository methods retain their own sessions during the compatibility window.
+    New coordinated writes accept this unit's session so all changes share one commit.
+    """
+
+    def __init__(self, session_factory):
+        self.session_factory = session_factory
+        self.session = None
+
+    def __enter__(self):
+        self.session = self.session_factory()
+        return self
+
+    def commit(self) -> None:
+        if self.session is not None:
+            self.session.commit()
+
+    def rollback(self) -> None:
+        if self.session is not None:
+            self.session.rollback()
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        try:
+            if exc_type is None:
+                self.commit()
+            else:
+                self.rollback()
+        finally:
+            if self.session is not None:
+                self.session.close()
+                self.session = None
+
+
+class SqlAlchemyTransactionManager:
+    def __init__(self, session_factory):
+        self.session_factory = session_factory
+
+    def atomic(self) -> SqlAlchemyUnitOfWork:
+        return SqlAlchemyUnitOfWork(self.session_factory)

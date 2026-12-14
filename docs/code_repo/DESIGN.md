@@ -1,6 +1,6 @@
 # code_repo 域：代码仓库接手问答（对接开题定稿）
 
-新增位置：`backend/app/plugins/code_repo/`，与 `legal_lease_risk` 平级，
+新增位置：`backend/app/plugins/code_repo/`，是平台当前唯一内置业务域，
 不进入 `domain`/`application` 公共层。离线实验在 `experiments/code_repo/`。
 
 ## 1. 与开题三模块的对应

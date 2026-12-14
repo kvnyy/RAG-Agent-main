@@ -86,83 +86,61 @@ def test_memory_vector_persists_across_instances(tmp_path):
                 "kb_id": "kb",
                 "document_id": "d",
                 "document_version_id": "v",
-                "text": "押金退还期限为七个工作日",
-                "dense_vector": embedding.embed_query("押金退还期限为七个工作日"),
+                "text": "Session 类的默认连接超时为七个时间单位",
+                "dense_vector": embedding.embed_query("Session 类的默认连接超时为七个时间单位"),
             }
         ],
     )
     second = MemoryVectorIndex(32, persist_path=str(path))
     second.embedding = embedding
-    hits = second.search("押金退还", ["idx"], ["v"], 5)
+    hits = second.search("Session 超时", ["idx"], ["v"], 5)
     assert hits and hits[0]["chunk_id"] == "chunk"
 
 
 def test_extractive_model_answers_overview_instead_of_dumping_context():
-    context = """[1] fee_shifting.txt
-房屋租赁合同
+    context = """[1] README.md
+项目说明文档
 
-[2] fee_shifting.txt / 第五条 费用承担
-1. 租赁期间产生的一切费用均由乙方承担。
-2. 乙方退租时，需支付房屋深度清洁费800元、设施折旧费和空气净化费300元。
-3. 甲方有权根据实际支出情况调整上述费用标准，乙方不得异议。
+[2] README.md / 安装
+1. 使用 pip 安装依赖。
+2. 配置环境变量后启动服务。
 """
     prompt = f"参考内容：\n{context}\n\n问题：这个文档讲了什么？\n\n要求：简明回答。"
     answer = ExtractiveChatModel().generate("你是知识库助手", prompt)
-    assert "这是一份与房屋租赁有关的合同材料" in answer
-    assert "费用范围过宽" in answer
+    assert "概述" in answer
     assert "引用 [" in answer
     assert answer.strip() != f"根据检索到的资料：\n\n{context.strip()}"
 
 
-def test_query_rewrite_expands_broad_rental_risk_intent_without_history():
+def test_query_rewrite_preserves_question_without_history():
     from backend.app.domain.models import RagRequest, RagState, RunScope
 
     state = RagState(
         request=RagRequest(
             workspace_id="w",
             user_id="u",
-            question="租房有哪些坑？",
+            question="Session 类定义在哪个文件？",
             scope=RunScope(knowledge_base_ids=["kb"]),
         ),
         trace=[{}],
     )
     result = QueryRewriteStage(object()).execute(state, {})
-    assert result.rewritten_question.startswith("租房有哪些坑？")
-    for term in ("产权", "押金", "违约金", "维修", "转租"):
-        assert term in result.rewritten_question
+    # 平台不再注入任何领域扩展词，无历史时问题保持原样。
+    assert result.rewritten_question == "Session 类定义在哪个文件？"
     assert result.trace[0]["rewritten"] == result.rewritten_question
 
 
-def test_extractive_model_turns_broad_rental_question_into_risk_checklist():
-    context = """[1] local_rules.txt
-第二十九条 网络平台不得为未报送开业信息的机构提供房源发布服务。
-
-[2] problem_contract.txt / 第四条 押金
-租赁期满，押金不退。退还金额由甲方单方决定。
-
-[3] fee_shifting.txt / 第六条 费用承担
-租赁期间产生的一切费用均由乙方承担。退租时需支付深度清洁费和设施折旧费。
-"""
-    prompt = f"参考内容：\n{context}\n\n问题：租房有哪些坑？\n\n要求：依据资料回答并引用。"
-    answer = ExtractiveChatModel().generate("你是租房合同风险审查助手", prompt)
-    assert "租房避坑清单" in answer
-    assert "押金返还条件过于苛刻" in answer
-    assert "费用范围过宽" in answer
-    assert "第二十九条" not in answer
-    assert "引用 [2]" in answer and "引用 [3]" in answer
-
-
-def test_extractive_model_does_not_invent_risks_when_evidence_has_none():
+def test_extractive_model_focused_answer_is_grounded_in_evidence():
     prompt = """参考内容：
-[1] neutral.txt
-租赁双方应当按照约定履行义务。
+[1] sessions.py / class Session
+Session 类封装了一次会话的连接池与 Cookie 持久化。
 
-问题：租房有哪些坑？
+问题：Session 类的作用是什么？
 
 要求：依据资料回答并引用。"""
     answer = ExtractiveChatModel().generate("你是知识库助手", prompt)
-    assert "资料不足" in answer
-    assert "租房避坑清单" not in answer
+    assert "连接池" in answer
+    assert "引用 [1]" in answer
 
 
 def test_rerank_filters_absolute_and_relative_low_scores():
@@ -176,7 +154,7 @@ def test_rerank_filters_absolute_and_relative_low_scores():
         request=RagRequest(
             workspace_id="w",
             user_id="u",
-            question="押金",
+            question="Session",
             scope=RunScope(knowledge_base_ids=["kb"]),
         ),
         evidence=[
@@ -216,8 +194,8 @@ def test_adaptive_rag_classifier_routes_three_ways():
         return state.query_type
 
     assert route("你好，你能做什么？") == "direct"
-    assert route("押金不退条款有什么风险？") == "single_hop"
-    assert route("请分别比较 A 文件和 B 文件的押金条款差异，然后说明依据") == "multi_hop"
+    assert route("Session 类定义在哪个文件？") == "single_hop"
+    assert route("请分别比较 A 模块和 B 模块的接口差异，然后梳理调用链") == "multi_hop"
 
 
 class _EndStage:

@@ -1,0 +1,15 @@
+{
+  "metrics": {
+    "documents": 1,
+    "parse_success_rate": 1.0,
+    "retrieval_recall_at_1": 1.0,
+    "citation_correctness": 1.0,
+    "citations": 1,
+    "error_rate": 0.0,
+    "model_calls": 0,
+    "end_to_end_ms": 998.319,
+    "workflow": "standard_v1",
+    "chat_model": "extractive",
+    "index_mode": "legacy_shared"
+  }
+}

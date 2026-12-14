@@ -1,7 +1,7 @@
-"""代码仓库接手问答域（code_repo）插件。
+"""代码仓库接手问答域（code_repo）插件，平台当前唯一内置业务域。
 
-面向公开 GitHub Python 仓库的项目接手问答，与法律租赁插件
-（legal_lease_risk）平级，不进入 domain/application 公共层。
+面向公开 GitHub Python 仓库的项目接手问答，不进入 domain/application
+公共层，只通过 RagStage 契约与插件注册表接入。
 
 模块划分对应开题定稿的三个支撑模块：
 - router：结构感知查询分析与三路径路由（RQ1/H1）；

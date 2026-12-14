@@ -226,8 +226,8 @@ def test_single_hop_route_uses_multi_query_dense_evidence_and_only_first_demo():
 
 
 def test_detailed_answer_preserves_all_text_after_final_answer_marker():
-    paragraphs = "第一部分，明确租赁双方、房屋和期限。" + "合同内容应当具体。" * 40
-    paragraphs += "\n\n第二部分，约定租金、押金、维修和违约责任。" + "双方应当逐项核对。" * 40
+    paragraphs = "第一部分，说明模块职责、入口和依赖关系。" + "模块说明应当具体。" * 40
+    paragraphs += "\n\n第二部分，梳理调用链、异常传播和配置项。" + "开发者应当逐项核对。" * 40
     raw = "Brief reasoning. The answer is " + paragraphs
     answer = retrieve_answer(raw, full=True)
     assert answer == paragraphs
@@ -238,17 +238,17 @@ def test_detailed_answer_preserves_all_text_after_final_answer_marker():
 def test_single_hop_uses_history_and_allows_detailed_generation_length():
     executor, chat, _index = make_executor({"commonsense": "low", "precision": "high"})
     state = make_state()
-    state.request.question = "怎么写租房合同？用中文回答，至少500字"
+    state.request.question = "怎么梳理这个仓库的调用链？用中文回答，至少500字"
     state.request.history = [
-        {"question": "我要租一套两居室", "answer": "需要先核对产权和房屋状况。"}
+        {"question": "我要接手这个 Python 仓库", "answer": "需要先核对入口函数和模块依赖。"}
     ]
     result = executor.execute(state, {"dimensions": {"examples": []}, "max_tokens": 1024})
     assert result.trace[-1]["history_turns"] == 1
     assert result.trace[-1]["detailed_answer"] is True
     assert chat.max_tokens[-1] == 2048
     for _system, prompt in chat.prompts:
-        assert "我要租一套两居室" in prompt
-        assert "需要先核对产权和房屋状况" in prompt
+        assert "我要接手这个 Python 仓库" in prompt
+        assert "需要先核对入口函数和模块依赖" in prompt
     assert "COMPLETE response" in chat.prompts[-1][1]
 
 
@@ -313,11 +313,11 @@ def test_tree_route_filters_final_citations_by_original_question(monkeypatch):
             pass
 
         def generate(self, _question, _candidates):
-            return "两年", {"terminal_path": []}
+            return "two years", {"terminal_path": [], "used_evidence_ids": ("c1",)}
 
     monkeypatch.setattr("backend.app.adaptive_rag.executor.TreeRetrievalGenerator", Generator)
     state = executor.execute(make_state(), {"dimensions": {"examples": []}})
-    assert state.answer == "两年"
+    assert state.answer == "two years"
     assert [item.chunk_id for item in state.citations] == ["c1"]
     assert state.citations[0].score == 0.9
 
@@ -538,7 +538,8 @@ def test_openai_logprob_fallback_is_explicit_and_counted():
 
     completions = Completions()
     client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-    model = SimpleNamespace(client=client, model="test-model")
+    from backend.app.infrastructure.models import ChatModelAdapter
+    model = ChatModelAdapter(SimpleNamespace(client=client, model="test-model"))
     api = ApiLanguageModel(model)
     output = api.generate(["question"], output_log_probs=True)
     assert output.text == ["The answer is api."]
@@ -642,3 +643,34 @@ def test_domain_evaluation_cli_runs_directly(tmp_path):
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["evaluation"]["answer_em"] == 100
     assert report["evaluation"]["api_calls"] == 2
+
+def test_adaptive_production_adapters_do_not_pierce_model_or_duplicate_scope_resolution():
+    executor_source = Path("backend/app/adaptive_rag/executor.py").read_text(encoding="utf-8")
+    model_source = Path("backend/app/adaptive_rag/api_language_model.py").read_text(encoding="utf-8")
+    retrieval_source = Path("backend/app/adaptive_rag/retrieval.py").read_text(encoding="utf-8")
+    assert ".client" not in model_source
+    assert "self.model.model" not in model_source
+    assert "DomainDenseRetriever._scope" not in executor_source
+    assert "class LegacyDomainDenseRetriever" in retrieval_source
+    assert "class DomainDenseRetriever" in retrieval_source
+
+
+def test_tree_without_terminal_evidence_does_not_backfill_citations(monkeypatch):
+    executor, _chat, index = make_executor({
+        "commonsense": "low", "temporal": "high", "specificity": "high",
+        "precision": "high", "ambiguity": "high",
+    })
+    index.hits = [{"chunk_id": "c1", "score": 3.2}, {"chunk_id": "c2", "score": 2.1}]
+
+    class Generator:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def generate(self, _question, _candidates):
+            return "two years", {"terminal_path": [], "used_evidence_ids": ()}
+
+    monkeypatch.setattr("backend.app.adaptive_rag.executor.TreeRetrievalGenerator", Generator)
+    state = executor.execute(make_state(), {"dimensions": {"examples": []}})
+    assert state.answer == "two years"
+    assert state.citations == []
+    assert state.evidence == []

@@ -26,3 +26,11 @@ class ValidationError(DomainError):
 class DependencyUnavailableError(DomainError):
     code = "dependency_unavailable"
     status_code = 503
+
+
+class FencingError(ConflictError):
+    code = "stale_fencing_token"
+
+
+class PermanentJobError(DomainError):
+    code = "permanent_job_error"

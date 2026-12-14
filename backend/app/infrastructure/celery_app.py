@@ -22,15 +22,6 @@ celery_app.conf.update(
 @celery_app.task(name="rag_platform.execute_outbox_event")
 def execute_outbox_event(event_id: str, event_type: str, payload: dict):
     from .celery_tasks import run_event
-
-    try:
-        run_event(event_type, payload)
-        from .container import get_container
-
-        get_container().repository.mark_outbox_done(event_id)
-        return {"ok": True}
-    except Exception as exc:
-        from .container import get_container
-
-        get_container().repository.mark_outbox_done(event_id, str(exc))
-        raise
+    from .jobs import _envelope
+    run_event(event_type, _envelope(event_id, event_type, payload))
+    return {"ok": True, "event_id": event_id}

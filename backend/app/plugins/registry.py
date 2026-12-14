@@ -131,3 +131,48 @@ def run_workflow(definition: dict[str, Any], state: RagState, registry: PluginRe
                 state.event_sink("stage.completed", state.trace[-1])
             raise
     return state
+
+class PluginRegistryAdapter:
+    """Expose legacy stages through the typed component catalog without changing RagStage."""
+
+    def __init__(self, legacy: PluginRegistry, components):
+        from ..rag.contracts.components import ComponentDescriptor
+        self.legacy = legacy
+        self.components = components
+        self._descriptor_type = ComponentDescriptor
+
+    def synchronize(self) -> None:
+        for descriptor in self.legacy.list_plugins():
+            component = self._descriptor_type(
+                kind=descriptor.kind, name=descriptor.name,
+                contract_version="1.0", version=descriptor.version,
+                config_schema=descriptor.config_schema, description=descriptor.description,
+            )
+            self.components.register(
+                component, lambda _config, name=descriptor.name: self.legacy.get_stage(name), replace=True,
+            )
+
+
+
+class LegacyWorkflowAdapter:
+    """Compatibility boundary for persisted legacy RagStage workflow snapshots."""
+
+    removal_window = "Slice 6 independent contract"
+
+    def __init__(self, registry: PluginRegistry):
+        self.registry = registry
+
+    @staticmethod
+    def supports(name: str) -> bool:
+        return bool(name)
+
+    def validate(self, definition: dict[str, Any]) -> None:
+        validate_workflow(dict(definition), self.registry)
+
+    def execute(self, definition, state: RagState, execution) -> RagState:
+        state.config_snapshot = {
+            **state.config_snapshot,
+            "_resolved_scope": execution.resolved_scope,
+            "_model_port": execution.chat_model,
+        }
+        return run_workflow(dict(definition), state, self.registry)

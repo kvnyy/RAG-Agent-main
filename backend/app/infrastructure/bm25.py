@@ -109,6 +109,11 @@ class PersistentBm25Index:
         ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))[: max(0, limit)]
         return [{"chunk_id": chunk_id, "score": float(score)} for chunk_id, score in ranked]
 
+
+    def count(self, index_version_id: str) -> int:
+        self.ensure_ready()
+        return len(self._indexes.get(str(index_version_id), {}).get("documents", {}))
+
     def health(self) -> bool:
         try:
             self.ensure_ready()

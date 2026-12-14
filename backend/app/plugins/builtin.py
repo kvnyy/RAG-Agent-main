@@ -6,7 +6,6 @@ from typing import Any
 
 from ..domain.models import DocumentStatus, Evidence, RagState
 from ..domain.ports import ChatModelResolverPort, RagStage, RepositoryPort, RerankerPort, VectorIndexPort
-from ..infrastructure.rental import expand_rental_risk_query
 
 
 class QueryClassifierStage:
@@ -193,7 +192,7 @@ class QueryRewriteStage:
             if history and any(word in question for word in ("它", "这个", "上述", "该", "前面", "继续")):
                 previous = history[0].question
                 question = f"{previous}。当前追问：{question}"
-        state.rewritten_question = expand_rental_risk_query(question)
+        state.rewritten_question = question
         state.trace[-1]["rewritten"] = state.rewritten_question[:300]
         return state
 

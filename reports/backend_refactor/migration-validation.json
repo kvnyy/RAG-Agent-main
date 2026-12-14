@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "database_kind": "sqlite",
+  "started_at": "2026-12-01T13:15:42.492282+00:00",
+  "commands": [
+    {
+      "command": [
+        "D:\\env-manage\\anaconda3\\python.exe",
+        "-m",
+        "alembic",
+        "-c",
+        "backend/alembic.ini",
+        "upgrade",
+        "head"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade 20261201_0002 -> 20261201_0003, Reliable Outbox leases and idempotent JobExecution.\nINFO  [alembic.runtime.migration] Running upgrade 20261201_0003 -> 20261201_0004, Expand chunks with optional IndexVersion ownership and partial uniqueness.\n"
+    },
+    {
+      "command": [
+        "D:\\env-manage\\anaconda3\\python.exe",
+        "-m",
+        "alembic",
+        "-c",
+        "backend/alembic.ini",
+        "current"
+      ],
+      "returncode": 0,
+      "stdout": "20261201_0004 (head)\n",
+      "stderr": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\n"
+    },
+    {
+      "command": [
+        "D:\\env-manage\\anaconda3\\python.exe",
+        "scripts/migrate_rag_index_inputs.py",
+        "--database-url",
+        "sqlite:///C:/Users/29864/AppData/Local/Temp/rag-migration-validation-p6o0nz5n/copy.db",
+        "--apply"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"backfilled\": [],\n  \"rebuild_required\": [],\n  \"skipped\": [\n    {\n      \"index_id\": \"idx_eb2d9e1952d14942a4c0387b3409c716\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_5544e61f0f6f4795bdbb4b73f537e2b1\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_ca78a034542e4817a8b3412951883d9f\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_3f767ce931394cd3a1178cd52eb40182\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_9d932e7617d04c4ea25d44ac455ad1df\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_a87c4ef41eae48328d8ff1e17fbc3570\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_edc9edd1524647c4af50377caa1cc58e\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_31fb8ce4a1d84d1699caccefe999cbfb\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_07bfb5d3a5064a499f6bd55310c10d3b\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_633aad66f23e48bfb1db789052addcdb\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_1d886c3651e64dd786622b344547d6ce\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_8eaf833a67214718a48e49af5fe60576\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_3d836b1d1e4b4973b1370ef39f74d117\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_e7553d4135cb448389d83643e98413b4\",\n      \"reason\": \"no_trusted_manifest\"\n    },\n    {\n      \"index_id\": \"idx_aa049f5ca9974f52b27e336c6a4a95cc\",\n      \"reason\": \"no_trusted_manifest\"\n    }\n  ],\n  \"applied\": true\n}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "D:\\env-manage\\anaconda3\\python.exe",
+        "-m",
+        "alembic",
+        "-c",
+        "backend/alembic.ini",
+        "upgrade",
+        "20261201_0003"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\n"
+    },
+    {
+      "command": [
+        "D:\\env-manage\\anaconda3\\python.exe",
+        "-m",
+        "alembic",
+        "-c",
+        "backend/alembic.ini",
+        "upgrade",
+        "head"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\n"
+    },
+    {
+      "command": [
+        "D:\\env-manage\\anaconda3\\python.exe",
+        "-m",
+        "pytest",
+        "tests/platform/contract/test_rolling_compatibility.py",
+        "-q"
+      ],
+      "returncode": 0,
+      "stdout": "..                                                                       [100%]\n============================== warnings summary ===============================\n..\\..\\..\\env-manage\\anaconda3\\Lib\\site-packages\\fastapi\\testclient.py:1\n  D:\\env-manage\\anaconda3\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n2 passed, 1 warning in 1.26s\n",
+      "stderr": ""
+    }
+  ],
+  "warnings": [],
+  "concurrent_activation": {
+    "passed": true,
+    "active_count": 1,
+    "outcomes": [
+      "activated",
+      "rejected_by_unique_guard"
+    ]
+  },
+  "status": "passed"
+}

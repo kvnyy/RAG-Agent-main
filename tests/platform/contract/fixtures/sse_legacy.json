@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "sse": {
+    "event_types": [
+      "run.started",
+      "stage.started",
+      "stage.completed",
+      "retrieval.completed",
+      "citation",
+      "answer.delta",
+      "answer.completed",
+      "run.completed",
+      "stream.end",
+      "error"
+    ],
+    "terminal_events": [
+      "run.completed",
+      "stream.end"
+    ],
+    "replay_header": "Last-Event-ID",
+    "data_encoding": "json"
+  },
+  "legacy": {
+    "/ask/stream": {
+      "content_type": "text/plain; charset=utf-8",
+      "streams_incrementally": false,
+      "description": "Waits for the complete answer and returns PlainTextResponse."
+    },
+    "routes": [
+      "/chat",
+      "/ask",
+      "/ask/stream",
+      "/upload",
+      "/documents",
+      "/feedback",
+      "/health",
+      "/status"
+    ],
+    "error_fields": [
+      "code",
+      "message",
+      "details",
+      "request_id"
+    ]
+  },
+  "authorization": {
+    "workspace_scoped": true,
+    "run_owner_history": true,
+    "roles": [
+      "viewer",
+      "editor",
+      "workspace_admin",
+      "platform_admin"
+    ]
+  }
+}

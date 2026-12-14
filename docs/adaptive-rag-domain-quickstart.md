@@ -87,7 +87,7 @@ ollama pull qwen3-embedding:0.6b
         "seed": 42,
         "max_retries": 2,
         "examples": [{
-          "question": "合同约定的押金返还期限是哪一天？",
+          "question": "Session.send 的默认超时时间是多少？",
           "dimensions": {
             "commonsense": "low",
             "temporal": "high",

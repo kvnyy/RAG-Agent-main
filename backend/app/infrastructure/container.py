@@ -5,6 +5,7 @@ import threading
 from typing import Any
 
 from ..adaptive_rag.executor import AdaptiveRagExecutor
+from ..adaptive_rag.retrieval import DomainDenseRetriever as AdaptiveDenseRetriever
 from ..adaptive_rag.retrieval import TransformerCrossEncoder
 from ..adaptive_rag.stage import AdaptiveRagStage
 from ..application.chat import ChatService
@@ -13,20 +14,56 @@ from ..application.configuration import ConfigService
 from ..application.indexing import IndexService
 from ..application.knowledge import IngestionService, KnowledgeService
 from ..application.operations import JobRunner
+from ..application.scope import ScopeResolver
+from ..bootstrap.component_registry import ComponentRegistry
 from ..bootstrap.settings import Settings
+from ..domain.documents import SUPPORTED_EXTENSIONS
+from ..domain.errors import DependencyUnavailableError
+from ..domain.models import Role, WorkspaceContext
 from ..plugins.builtin import build_builtin_stages
-from ..plugins.registry import PluginRegistry
+from ..plugins.registry import LegacyWorkflowAdapter, PluginRegistry, PluginRegistryAdapter
+from ..rag.contracts.components import ComponentDescriptor
+from ..rag.generation.citations.validator import CitationValidator
+from ..rag.generation.context.default import DefaultContextBuilder
+from ..rag.generation.generators.default import AnswerGenerator, AnswerParser
+from ..rag.generation.pipeline import GenerationPipeline
+from ..rag.generation.prompts.default import DefaultPromptBuilder
+from ..rag.indexing.chunkers.legacy import LegacyChunker
+from ..rag.indexing.enrichers.default import DefaultChunkMetadataEnricher
+from ..rag.indexing.manifests.builder import ManifestBuilder
+from ..rag.indexing.pipeline import IndexingPipeline
+from ..rag.indexing.writers.composite import CompositeIndexWriter
+from ..rag.ingestion.metadata.default import DefaultMetadataExtractor
+from ..rag.ingestion.normalizers.default import DefaultDocumentNormalizer
+from ..rag.ingestion.parsers.registry import ParserRegistry
+from ..rag.ingestion.pipeline import IngestionPipeline
+from ..rag.ingestion.readers.object_store import ObjectStoreReader as RagObjectStoreReader
+from ..rag.retrieval.pipeline import RetrievalPipeline
+from ..rag.retrieval.postprocessors.pipeline import PostProcessorPipeline
+from ..rag.retrieval.preprocessors.default import DefaultPreProcessor
+from ..rag.retrieval.retrievers.dense import DenseRetriever
+from ..rag.retrieval.retrievers.lexical import LexicalRetriever
+from ..rag.workflows.adaptive import AdaptiveWorkflow
+from ..rag.workflows.runtime import PipelineBuilder, WorkflowCatalog, WorkflowRuntime
+from ..rag.workflows.standard import StandardWorkflow
 from .auth import AuthorizationService, OIDCClient
 from .bm25 import PersistentBm25Index
 from .database import create_database
-from .embeddings import HashEmbedding, LexicalReranker, OpenAIEmbedding, SentenceTransformerEmbedding
+from .embeddings import (
+    EmbeddingAdapter,
+    HashEmbedding,
+    LexicalReranker,
+    OpenAIEmbedding,
+    RerankerAdapter,
+    SentenceTransformerEmbedding,
+)
 from .jobs import CeleryJobDispatcher, ImmediateJobDispatcher, OutboxRelay, ThreadJobDispatcher
-from .models import ExtractiveChatModel, OpenAICompatibleChatModel
-from .parsing import DocumentParser, chunk_text
-from .repositories import SqlAlchemyRepository
+from .models import ChatModelAdapter, ExtractiveChatModel, OpenAICompatibleChatModel
+from .parsing import DocumentParser, DocumentParserAdapter, chunk_text
+from .repositories import RepositoryDocumentReadStore, SqlAlchemyRepository
 from .secrets import SecretCodec
-from .storage import LocalObjectStorage, MinioObjectStorage
-from .vector import create_vector_index
+from .storage import LocalObjectStorage, MinioObjectStorage, ObjectStoreAdapter
+from .vector import VectorStoreAdapter, create_vector_index
 
 logger = logging.getLogger(__name__)
 _container: "ApplicationContainer | None" = None
@@ -117,7 +154,11 @@ class ConfiguredChatModelResolver:
                     model=str(config.get("model", self.settings.chat_model)),
                 )
             except Exception as exc:
-                logger.warning("模型配置 %s 初始化失败，使用抽取式回答: %s", profile.id, exc)
+                if self.settings.is_production:
+                    raise DependencyUnavailableError(
+                        f"生产聊天模型配置 {profile.id} 初始化失败；拒绝静默降级"
+                    ) from exc
+                logger.warning("模型配置 %s 初始化失败，显式使用开发抽取式降级: %s", profile.id, exc)
                 model = ExtractiveChatModel()
         self._cache[profile.id] = model
         return model
@@ -132,7 +173,10 @@ class ConfiguredChatModelResolver:
                     base_url=self.settings.chat_base_url,
                     model=self.settings.chat_model,
                 )
-            except Exception:
+            except Exception as exc:
+                if self.settings.is_production:
+                    raise DependencyUnavailableError("生产默认聊天模型初始化失败；拒绝静默降级") from exc
+                logger.warning("默认聊天模型初始化失败，显式使用开发抽取式降级: %s", exc)
                 model = ExtractiveChatModel()
         else:
             model = ExtractiveChatModel()
@@ -200,6 +244,9 @@ class ApplicationContainer:
             )
         )
         self.registry.discover_entry_points()
+        self.components = ComponentRegistry()
+        self._register_components()
+        PluginRegistryAdapter(self.registry, self.components).synchronize()
         self.events = EventWriter(self.repository)
         self._runner_holder: dict[str, JobRunner] = {}
         self.dispatcher = self._create_dispatcher()
@@ -210,12 +257,21 @@ class ApplicationContainer:
             max_upload_bytes=self.settings.max_upload_bytes,
             temp_kb_ttl_hours=self.settings.temp_kb_ttl_hours,
         )
+        parser_registry = ParserRegistry()
+        parser_registry.register(
+            DocumentParserAdapter(DocumentParser()), name="legacy", extensions=set(SUPPORTED_EXTENSIONS),
+        )
+        self.ingestion_pipeline = IngestionPipeline(
+            RagObjectStoreReader(self.storage), parser_registry,
+            DefaultMetadataExtractor(), DefaultDocumentNormalizer(),
+        )
         self.ingestion = IngestionService(
             repository=self.repository,
             storage=self.storage,
             parser=DocumentParser(),
             chunker=chunk_text,
             events=self.events,
+            ingestion_pipeline=self.ingestion_pipeline,
         )
         self.indexing = IndexService(
             repository=self.repository,
@@ -225,12 +281,60 @@ class ApplicationContainer:
             events=self.events,
             bm25_index=self.bm25_index,
             embedding_resolver=self.embedding_resolver,
+            storage=self.storage,
+            indexing_pipeline_factory=self._create_indexing_pipeline,
         )
+        self.document_read_store = RepositoryDocumentReadStore(self.repository)
+        vector_store = VectorStoreAdapter(self.vector_index)
+        self.indexing_pipeline = IndexingPipeline(
+            LegacyChunker(), DefaultChunkMetadataEnricher(),
+            CompositeIndexWriter(vector_store, self.bm25_index, EmbeddingAdapter(self.embedding)),
+            ManifestBuilder(),
+        )
+        self.retrieval_pipeline = RetrievalPipeline(
+            DefaultPreProcessor(),
+            (
+                DenseRetriever(vector_store, EmbeddingAdapter(self.embedding), self.document_read_store),
+                LexicalRetriever(self.bm25_index, self.document_read_store),
+            ),
+            PostProcessorPipeline(reranker=RerankerAdapter(self.reranker), candidate_limit=8),
+            allow_partial=True,
+        )
+        self.generation_pipeline = GenerationPipeline(
+            DefaultContextBuilder(), DefaultPromptBuilder(), AnswerGenerator(), AnswerParser(), CitationValidator(),
+        )
+        scope_resolver = ScopeResolver(self.repository)
+
+        def resolve_run_scope(state):
+            context = WorkspaceContext(
+                workspace_id=state.request.workspace_id, user_id=state.request.user_id, role=Role.VIEWER,
+            )
+            return scope_resolver.resolve_run(context, state.request.scope, state.request.question)
+
+        pipeline_builder = PipelineBuilder(
+            resolve_run_scope, self.retrieval_pipeline, self.generation_pipeline,
+            lambda profile: ChatModelAdapter(self.chat_model_resolver.resolve(profile)),
+        )
+        adaptive_executor = AdaptiveRagExecutor(
+            self.repository, self.vector_index, self.chat_model_resolver, adaptive_rag_reranker,
+            self.embedding_resolver,
+            retriever=AdaptiveDenseRetriever(
+                DenseRetriever(vector_store, EmbeddingAdapter(self.embedding), self.document_read_store)
+            ),
+            generation_pipeline=self.generation_pipeline,
+        )
+        # Re-register the composite legacy stage with the same production runtime adapter.
+        self.registry.register_stage(AdaptiveRagStage(adaptive_executor))
+        self.workflow_catalog = WorkflowCatalog(legacy=LegacyWorkflowAdapter(self.registry))
+        self.workflow_catalog.register("standard_v1", StandardWorkflow(pipeline_builder))
+        self.workflow_catalog.register("adaptive_rag_domain_v1", AdaptiveWorkflow(adaptive_executor))
+        self.workflow_runtime = WorkflowRuntime(self.workflow_catalog, pipeline_builder)
         self.chat = ChatService(
             repository=self.repository,
             dispatcher=self.dispatcher,
-            registry=self.registry,
+            workflow_runtime=self.workflow_runtime,
             events=self.events,
+            workflow_catalog=self.workflow_catalog,
         )
         self.runner = JobRunner(
             repository=self.repository,
@@ -248,6 +352,44 @@ class ApplicationContainer:
         self._cleanup_stop = threading.Event()
         self._cleanup_thread: threading.Thread | None = None
         self._bootstrap_data()
+
+
+    def _create_indexing_pipeline(self, config: dict[str, Any], profile=None) -> IndexingPipeline:
+        embedding = create_embedding(
+            self.settings,
+            type("FrozenIndexProfile", (), {"config": config})(),
+            secrets=profile.secret_values if profile is not None else {},
+        )
+        vector_store = VectorStoreAdapter(self.vector_index)
+        return IndexingPipeline(
+            LegacyChunker(), DefaultChunkMetadataEnricher(),
+            CompositeIndexWriter(vector_store, self.bm25_index, EmbeddingAdapter(embedding)),
+            ManifestBuilder(),
+        )
+
+    def _register_components(self) -> None:
+        registrations = [
+            (ComponentDescriptor("parser", "legacy", "1.0", "1.0"),
+             lambda _config: DocumentParserAdapter(DocumentParser())),
+            (ComponentDescriptor("reader", "object_store", "1.0", "1.0"),
+             lambda _config: RagObjectStoreReader(self.storage)),
+            (ComponentDescriptor("chat_model", "default", "1.0", "1.0"),
+             lambda _config: ChatModelAdapter(self.chat_model_resolver.resolve(None))),
+            (ComponentDescriptor("embedding", "default", "1.0", "1.0"),
+             lambda _config: EmbeddingAdapter(self.embedding)),
+            (ComponentDescriptor("reranker", "lexical", "1.0", "1.0"),
+             lambda _config: RerankerAdapter(self.reranker, production=self.settings.is_production)),
+            (ComponentDescriptor("vector_store", "default", "1.0", "1.0"),
+             lambda _config: VectorStoreAdapter(self.vector_index)),
+            (ComponentDescriptor("lexical_index", "bm25", "1.0", "1.0"),
+             lambda _config: self.bm25_index),
+            (ComponentDescriptor("object_store", "default", "1.0", "1.0"),
+             lambda _config: ObjectStoreAdapter(self.storage)),
+            (ComponentDescriptor("document_read_store", "repository", "1.0", "1.0"),
+             lambda _config: RepositoryDocumentReadStore(self.repository)),
+        ]
+        for descriptor, factory in registrations:
+            self.components.register(descriptor, factory)
 
     def _create_dispatcher(self):
         backend = self.settings.job_backend.lower()
@@ -322,7 +464,7 @@ class ApplicationContainer:
                 }
                 for item in self.registry.list_plugins()
             ],
-            "domains": ["legal_lease_risk"],
+            "domains": ["code_repo"],
             "vector_backend": self.settings.vector_backend,
             "embedding_backend": self.settings.embedding_backend,
             "chat_backend": self.settings.chat_backend,

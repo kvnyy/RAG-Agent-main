@@ -382,12 +382,12 @@ def test_legacy_api_surface_remains_available(platform_client: TestClient):
     response = client.post(
         "/chat",
         json={
-            "user_input": "帮我审查合同风险",
-            "contract_text": "第一条 押金为三个月租金。第二条 押金不予退还。",
+            "user_input": "Session 类定义在哪个文件？",
+            "contract_text": "",
         },
     )
     assert response.status_code == 200
     payload = response.json()
-    assert payload["tool_used"] == "legal_lease_risk.scan"
-    result = json.loads(payload["answer"])
-    assert result["risk_items"]
+    # 法律扫描分支已移除，/chat 统一走 RAG 问答（无索引时返回建库提示）。
+    assert payload["tool_used"] == "rag.answer"
+    assert payload["success"] is True

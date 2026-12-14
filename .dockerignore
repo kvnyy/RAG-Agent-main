@@ -13,3 +13,8 @@ frontend-react/node_modules
 frontend-react/dist
 tests
 *.md
+.env*
+coverage/
+htmlcov/
+.pytest_cache/
+.ruff_cache/

@@ -847,7 +847,7 @@ function ConfigFields({
         <Select
           options={[
             { value: "generic", label: "通用文档问答" },
-            { value: "legal_lease_risk", label: "租房合同风险审查" },
+            { value: "code_repo", label: "代码仓库接手问答" },
           ]}
         />
       </Form.Item>
@@ -855,7 +855,7 @@ function ConfigFields({
         <Select
           mode="multiple"
           options={[
-            { value: "domain.lease_risk_scan", label: "合同风险扫描" },
+            { value: "domain.code_repo_qa", label: "代码仓库问答" },
             { value: "domain.document_compare", label: "文档对比" },
           ]}
         />

@@ -226,3 +226,64 @@ def chunk_text(
         buffer = f"{buffer}\n\n{paragraph}".strip() if buffer else paragraph
     flush()
     return chunks
+
+class DocumentParserAdapter:
+    """Adapt the legacy format parser to the framework-independent Parser port."""
+
+    def __init__(self, parser: DocumentParser | None = None):
+        self.parser = parser or DocumentParser()
+
+    def parse(self, document):
+        from ..domain.errors import ValidationError
+        from ..rag.contracts.base import ContractError, stable_hash
+        from ..rag.contracts.documents import DocumentBlock, ParsedDocument
+
+        if not document.data:
+            raise ContractError("Document content is empty", code="empty_document")
+        suffix = Path(document.filename).suffix.lower()
+        if suffix not in SUPPORTED_EXTENSIONS:
+            raise ContractError(f"Unsupported document format: {suffix or 'unknown'}", code="unsupported_format")
+        try:
+            parsed = self.parser.parse(document.filename, document.data)
+        except ValidationError as exc:
+            raise ContractError(str(exc), code="parser_failed") from exc
+        if not parsed.text.strip():
+            raise ContractError("Document parse result is empty", code="empty_parse")
+        page_matches = list(re.finditer(r"^--- 第 (\d+) 页 ---$", parsed.text, re.MULTILINE))
+        blocks = []
+        if page_matches:
+            for index, match in enumerate(page_matches):
+                end = page_matches[index + 1].start() if index + 1 < len(page_matches) else len(parsed.text)
+                text_value = parsed.text[match.end():end].strip()
+                if text_value:
+                    blocks.append(DocumentBlock(len(blocks), text_value, page=int(match.group(1))))
+        else:
+            sections = [item.strip() for item in re.split(r"\n{2,}", parsed.text) if item.strip()]
+            blocks = [DocumentBlock(index, value, section=f"block-{index + 1}") for index, value in enumerate(sections)]
+        if not blocks:
+            blocks = [DocumentBlock(0, parsed.text.strip())]
+        metadata = dict(parsed.metadata)
+        metadata["raw_sha256"] = stable_hash(document.data.decode("utf-8", errors="replace"))
+        return ParsedDocument(
+            parser_name="legacy-document-parser",
+            parser_version="1.0",
+            blocks=tuple(blocks),
+            metadata=metadata,
+        )
+
+
+class ObjectStoreReader:
+    def __init__(self, storage):
+        self.storage = storage
+
+    def read(self, source):
+        from ..rag.contracts.documents import RawDocument
+        metadata = dict(source.metadata)
+        data = self.storage.get(source.storage_key)
+        return RawDocument(
+            source=source,
+            filename=str(metadata.get("filename") or Path(source.storage_key).name),
+            mime_type=str(metadata.get("mime_type") or "application/octet-stream"),
+            data=data,
+            source_metadata=metadata,
+        )

@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "baseline_kind": "offline_fixed_fake",
+  "python": "3.12.3",
+  "configuration": {
+    "parser": "DocumentParser",
+    "chunker": "chunk_text(max_chars=100,overlap=10)",
+    "embedding": "HashEmbedding(64)",
+    "model": "none; deterministic retrieval baseline",
+    "input_sha256": "742fac31fb824c6b5bc67678c2d2eeb08e41cde23cafa22027375d896c6832eb"
+  },
+  "fixtures": [
+    {
+      "filename": "guide.txt",
+      "query": "保修期"
+    },
+    {
+      "filename": "policy.md",
+      "query": "电池"
+    }
+  ],
+  "metrics": {
+    "documents": 2,
+    "parse_success_rate": 1.0,
+    "chunks": 2,
+    "retrieval_recall_at_1": 1.0,
+    "citation_correctness": null,
+    "model_calls": 0,
+    "retrieval_ms": 730.14,
+    "total_ms": 731.362
+  },
+  "unmeasured": [
+    "production latency SLO",
+    "real model usage/cost",
+    "Adaptive routing quality",
+    "real infrastructure latency"
+  ],
+  "verification": {
+    "existing_platform_pytest": "48 passed",
+    "new_baseline_tests": "5 passed; API flow 10 passed",
+    "notes": [
+      "Initial unauthenticated OIDC baseline recorded as HTTP 403 with unified error schema."
+    ]
+  }
+}

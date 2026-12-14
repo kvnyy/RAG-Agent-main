@@ -98,3 +98,19 @@ class MinioObjectStorage:
             return self._client().bucket_exists(self.bucket)
         except Exception:
             return False
+
+class ObjectStoreAdapter:
+    def __init__(self, storage):
+        self.storage = storage
+
+    def put(self, key, data, content_type="application/octet-stream"):
+        self.storage.put(key, data, content_type)
+
+    def get(self, key):
+        return self.storage.get(key)
+
+    def delete(self, key):
+        self.storage.delete(key)
+
+    def ping(self):
+        return bool(self.storage.ping())

@@ -29,7 +29,7 @@ class CodeRepoKnowledgeBase:
 
 
 class CodeRepoPack:
-    """与 LegalLeaseRiskPack 平级的领域包入口。"""
+    """代码仓库接手问答的领域包入口。"""
 
     name = "code_repo"
     version = "0.1.0"

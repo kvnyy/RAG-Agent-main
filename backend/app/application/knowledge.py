@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 from ..domain.documents import SUPPORTED_EXTENSIONS, detect_mime
-from ..domain.errors import NotFoundError, ValidationError
+from ..domain.errors import ConflictError, FencingError, NotFoundError, ValidationError
 from ..domain.models import (
     Chunk,
     Document,
@@ -17,6 +19,8 @@ from ..domain.models import (
     utc_now,
 )
 from ..domain.ports import JobDispatcherPort, ObjectStoragePort, RepositoryPort
+from ..rag.contracts.base import ContractError, stable_hash
+from ..rag.contracts.documents import SourceReference
 from .common import EventWriter, new_id, require_role, sha256_bytes, temporary_expiry
 
 
@@ -117,7 +121,6 @@ class KnowledgeService:
             storage_key=storage_key,
             metadata={"original_filename": safe_name},
         )
-        self.repository.save_document_version(version)
         document = Document(
             id=document_id,
             workspace_id=context.workspace_id,
@@ -129,8 +132,7 @@ class KnowledgeService:
             status=DocumentStatus.UPLOADED,
             current_version_id=version_id,
         )
-        self.repository.save_document(document)
-        job = self._queue_ingestion(context, kb_id, document)
+        job = self._queue_ingestion(context, kb_id, document, version=version)
         return document, job, False
 
     def _queue_ingestion(
@@ -138,17 +140,39 @@ class KnowledgeService:
         context: WorkspaceContext,
         kb_id: str,
         document: Document,
+        version: DocumentVersion | None = None,
     ) -> IngestionJob:
+        parser_snapshot = {"name": ""}
+        metadata_snapshot = {"allow_fallback": False}
+        idempotency_key = stable_hash({
+            "document_version_id": document.current_version_id or "",
+            "parser": parser_snapshot, "metadata": metadata_snapshot,
+        })
         job = IngestionJob(
             id=new_id("job"),
             workspace_id=context.workspace_id,
             kb_id=kb_id,
             document_id=document.id,
+            document_version_id=document.current_version_id or "",
+            config_snapshot={
+                "schema_version": "1.0",
+                "parser": parser_snapshot,
+                "metadata": metadata_snapshot,
+                "idempotency_key": idempotency_key,
+            },
         )
-        self.repository.save_ingestion_job(job)
-        payload = {"job_id": job.id, "workspace_id": context.workspace_id}
+        payload = {
+            "job_id": job.id, "workspace_id": context.workspace_id,
+            "idempotency_key": idempotency_key,
+        }
         event_id = new_id("out")
-        self.repository.append_outbox(event_id, "ingest_document", payload)
+        self.repository.save_ingestion_bundle(
+            version=version,
+            document=document if version is not None else None,
+            job=job,
+            event_id=event_id,
+            payload=payload,
+        )
         self.dispatcher.submit(event_id, "ingest_document", payload)
         self.repository.mark_outbox_done(event_id)
         return job
@@ -238,41 +262,78 @@ class IngestionService:
         parser,
         chunker,
         events: EventWriter,
+        ingestion_pipeline=None,
     ):
         self.repository = repository
         self.storage = storage
         self.parser = parser
         self.chunker = chunker
         self.events = events
+        self.ingestion_pipeline = ingestion_pipeline
 
-    def run(self, job_id: str, workspace_id: str) -> None:
+    def run(self, job_id: str, workspace_id: str, fencing_token: int | None = None) -> None:
         job = self.repository.get_ingestion_job(job_id, workspace_id)
         if job is None:
             raise NotFoundError("解析任务不存在")
         if job.status == JobStatus.SUCCEEDED:
             return
+        document = self.repository.get_document(job.document_id, job.workspace_id)
+        if document is None or not document.current_version_id:
+            raise NotFoundError("文档不存在")
+        version_id = job.document_version_id or document.current_version_id
+        version = self.repository.get_document_version(version_id)
+        if version is None:
+            raise NotFoundError("文档版本不存在")
+        if document.current_version_id != version.id:
+            raise ConflictError("Ingestion job no longer targets the document current version")
         try:
             self._set_job(job, JobStatus.RUNNING, 10, "parsing")
             self.events.emit(job.id, "stage.started", {"stage": "parsing", "progress": 10})
-            document = self.repository.get_document(job.document_id, job.workspace_id)
-            if document is None or not document.current_version_id:
-                raise NotFoundError("文档不存在")
-            version = self.repository.get_document_version(document.current_version_id)
-            if version is None:
-                raise NotFoundError("文档版本不存在")
             document.status = DocumentStatus.PARSING
             document.updated_at = utc_now()
             self.repository.save_document(document)
-            data = self.storage.get(version.storage_key)
-            parsed = self.parser.parse(document.filename, data)
-            if not parsed.text.strip():
-                raise ValidationError("文档解析结果为空")
-            parsed_key = version.storage_key.rsplit("/original/", 1)[0] + "/parsed/content.txt"
-            self.storage.put(parsed_key, parsed.text.encode("utf-8"), "text/plain; charset=utf-8")
+            if self.ingestion_pipeline is not None:
+                try:
+                    ingestion = self.ingestion_pipeline.run(
+                        SourceReference(
+                            uri=f"object://{version.storage_key}",
+                            storage_key=version.storage_key,
+                            metadata={"filename": document.filename, "mime_type": document.mime_type},
+                        ),
+                        version.id,
+                        parser_name=str(job.config_snapshot.get("parser", {}).get("name", "")),
+                        metadata_config=job.config_snapshot.get("metadata", {}),
+                    )
+                except ContractError as exc:
+                    raise ValidationError(str(exc)) from exc
+                parsed_text = ingestion.canonical.text
+                parsed_metadata = dict(ingestion.metadata)
+            else:
+                data = self.storage.get(version.storage_key)
+                parsed = self.parser.parse(document.filename, data)
+                if not parsed.text.strip():
+                    raise ValidationError("文档解析结果为空")
+                parsed_text = parsed.text
+                parsed_metadata = dict(parsed.metadata)
+                ingestion = None
+            base_key = version.storage_key.rsplit("/original/", 1)[0]
+            parsed_key = base_key + "/parsed/content.txt"
+            self.storage.put(parsed_key, parsed_text.encode("utf-8"), "text/plain; charset=utf-8")
             version.parsed_key = parsed_key
-            version.text_hash = sha256_bytes(parsed.text.encode("utf-8"))
-            version.page_count = int(parsed.metadata.get("page_count", 0))
-            version.metadata = {**(version.metadata or {}), **parsed.metadata}
+            version.text_hash = sha256_bytes(parsed_text.encode("utf-8"))
+            version.page_count = int(parsed_metadata.get("page_count", 0))
+            version.metadata = {**(version.metadata or {}), **parsed_metadata}
+            if ingestion is not None:
+                canonical_key = base_key + "/canonical/document.json"
+                canonical_payload = json.dumps(asdict(ingestion.canonical), ensure_ascii=False).encode("utf-8")
+                self.storage.put(canonical_key, canonical_payload, "application/json; charset=utf-8")
+                version.canonical_key = canonical_key
+                version.canonical_hash = ingestion.canonical.canonical_hash
+                version.canonical_schema_version = ingestion.canonical.schema_version
+                version.parser_name = ingestion.canonical.parser_name
+                version.parser_version = ingestion.canonical.parser_version
+                if not version.page_count:
+                    version.page_count = max((block.page or 0 for block in ingestion.canonical.blocks), default=0)
             self.repository.save_document_version(version)
 
             self._set_job(job, JobStatus.RUNNING, 55, "chunking")
@@ -284,7 +345,7 @@ class IngestionService:
             chunk_size = int(profile_config.get("chunk_size", 800))
             chunk_overlap = int(profile_config.get("chunk_overlap", 100))
             chunks_text = self.chunker(
-                parsed.text,
+                parsed_text,
                 max_chars=max(100, chunk_size),
                 overlap=max(0, min(chunk_overlap, chunk_size // 2)),
             )
@@ -303,6 +364,11 @@ class IngestionService:
                 for index, (text, section, page) in enumerate(chunks_text)
             ]
             self.repository.replace_chunks(version.id, chunks)
+            current_document = self.repository.get_document(document.id, workspace_id)
+            if current_document is None or current_document.current_version_id != version.id:
+                raise ConflictError("Document current version changed before READY publication")
+            if fencing_token is not None:
+                self.repository.assert_fencing_token(fencing_token, job.id)
             document.status = DocumentStatus.READY
             document.error = ""
             document.updated_at = utc_now()
@@ -313,6 +379,8 @@ class IngestionService:
                 "run.completed",
                 {"stage": "ready", "progress": 100, "document_id": document.id, "chunks": len(chunks)},
             )
+        except FencingError:
+            raise
         except Exception as exc:
             document = self.repository.get_document(job.document_id, job.workspace_id)
             if document is not None:

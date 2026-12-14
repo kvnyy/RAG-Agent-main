@@ -76,33 +76,18 @@ cd frontend-react
 pnpm build
 ```
 
-## 旧数据迁移
+## 代码仓库接手问答
 
-`legal_lease_risk` 已经是独立领域包。将旧规程、模板和回归样本迁移进新知识库：
-
-```powershell
-$env:JOB_BACKEND="inline"
-python scripts\migrate_legal_pack.py
-```
-
-脚本从原始文档重建索引，不迁移旧 Chroma 数据。旧 `/chat` 与 `/ask` 仍作为兼容门面开放一个版本。
-
-## 租房合同避坑演示
-
-后端运行时执行：
+平台当前唯一内置业务域是 `code_repo`。离线 pilot 从固定提交的 Python 仓库构建
+可溯源知识库，并对每题跑「直接生成 / 普通 BM25 RAG」两条件：
 
 ```powershell
-python scripts\seed_legal_demo.py
+copy experiments\code_repo\configs\pilot_requests.example.yaml experiments\code_repo\configs\pilot.yaml
+# 编辑 pilot.yaml 填入仓库路径、冻结提交与模型快照，设置 CODE_REPO_API_KEY
+python -m experiments.code_repo.run_pilot --config experiments/code_repo/configs/pilot.yaml
 ```
 
-脚本会创建或复用“租房合同”知识库，导入法规、官方模板和风险样本，激活
-`lease_contract_guard_v1` 索引/检索/Prompt/领域包/工作流，并构建新索引。
-
-可以在问答页直接尝试：
-
-- 合同约定押金为三个月租金且押金不予退还，有哪些风险、依据和修改建议？
-- 二房东转租合同需要核验哪些材料？
-- 甲醛房、维修责任转嫁和单方涨租条款分别有什么风险？
+未设置 API key 时自动进入 dry-run，仅验证管线。旧 `/chat` 与 `/ask` 仍作为兼容门面开放。
 
 更多设计：
 

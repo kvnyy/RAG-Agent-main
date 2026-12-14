@@ -4,9 +4,9 @@ __pycache__/
 .venv/
 venv/
 .env
-data/chroma_db/
-data/audit.jsonl
-data/feedback/
+# 运行时数据目录：忽略一切，仅保留 .gitkeep
+data/*
+!data/.gitkeep
 *.log
 .vscode/
 .idea/
@@ -14,9 +14,6 @@ data/feedback/
 Thumbs.db
 *.iml
 tests/*_result.json
-data/platform.db
-data/object_store/
-data/memory_vectors.json
 frontend-react/node_modules/
 frontend-react/dist/
 .pytest_cache/
@@ -26,3 +23,15 @@ frontend-react/dist/
 htmlcov/
 
 backend/app/plugins/InstructRAG
+.env.*
+!.env.example
+!.env.platform.example
+build/
+dist/
+
+# code_repo 域：实验产物、含密钥/本地路径的实配、克隆仓库与生成 Wiki 不入库
+experiments/code_repo/runs/
+experiments/code_repo/configs/pilot.yaml
+experiments/code_repo/repos/
+experiments/code_repo/wiki/
+experiments/code_repo/questions/pilot_questions.json

@@ -98,6 +98,14 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    stop_grace_period: 30s
 
   worker:
     build:
@@ -114,13 +122,22 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+    init: true
+    stop_grace_period: 180s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A backend.app.infrastructure.celery_app:celery_app inspect ping -d celery@$$HOSTNAME --timeout 5"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
 
   web:
     build:
       context: ../frontend-react
       dockerfile: Dockerfile
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "8080:80"
 
