@@ -1,5 +1,8 @@
 # code_repo 域：代码仓库接手问答（对接开题定稿）
 
+> 本文件记录已有骨架及实验接入状态。面向“公开 GitHub/本地仓库导入 → OpenWiki 文档生成
+> → 证据缺口驱动问答”的目标架构与分阶段实施，见 [PROJECT_ARCHITECTURE.md](PROJECT_ARCHITECTURE.md)。
+
 新增位置：`backend/app/plugins/code_repo/`，是平台当前唯一内置业务域，
 不进入 `domain`/`application` 公共层。离线实验在 `experiments/code_repo/`。
 
