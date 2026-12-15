@@ -44,10 +44,7 @@ def parse_python_file(
     units: list[CodeEvidenceUnit] = []
     module_doc = ast.get_docstring(tree)
     if module_doc:
-        end_line = max(
-            (node.lineno for node in tree.body if isinstance(node, ast.Expr)),
-            default=1,
-        )
+        end_line = tree.body[0].end_lineno or tree.body[0].lineno
         units.append(
             _unit(
                 "\n".join(lines[:end_line]),
@@ -70,6 +67,14 @@ def parse_python_file(
                     node, lines, locator_base, scope, commit_hash, (relative_path,)
                 )
             )
+        elif not (node is tree.body[0] and module_doc):
+            # Startup guards, imports and module constants are often the actual configuration entry points.
+            units.append(_unit(
+                _slice(lines, node.lineno, node.end_lineno or node.lineno),
+                symbol=f"<module:{type(node).__name__}>",
+                line_start=node.lineno, line_end=node.end_lineno or node.lineno,
+                locator_base=locator_base, scope=scope, commit_hash=commit_hash, headings=(relative_path,),
+            ))
     return units
 
 
@@ -82,11 +87,12 @@ def _parse_class(
     relative_path: str,
 ) -> list[CodeEvidenceUnit]:
     headings = (relative_path, f"class {node.name}")
+    start = min([node.lineno, *(item.lineno for item in node.decorator_list)])
     units = [
         _unit(
-            _slice(lines, node.lineno, node.end_lineno or node.lineno),
+            _slice(lines, start, node.end_lineno or node.lineno),
             symbol=f"class {node.name}",
-            line_start=node.lineno,
+            line_start=start,
             line_end=node.end_lineno or node.lineno,
             locator_base=locator_base,
             scope=scope,
@@ -121,10 +127,11 @@ def _unit_from_node(
 ) -> CodeEvidenceUnit:
     prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
     symbol = f"{class_name}.{node.name}" if class_name else node.name
+    start = min([node.lineno, *(item.lineno for item in node.decorator_list)])
     return _unit(
-        _slice(lines, node.lineno, node.end_lineno or node.lineno),
+        _slice(lines, start, node.end_lineno or node.lineno),
         symbol=f"{prefix} {symbol}",
-        line_start=node.lineno,
+        line_start=start,
         line_end=node.end_lineno or node.lineno,
         locator_base=locator_base,
         scope=scope,

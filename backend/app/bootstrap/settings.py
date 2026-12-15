@@ -61,6 +61,17 @@ class Settings:
     temp_kb_ttl_hours: int = 0
     config_encryption_key: str = ""
     project_root: str = ""
+    repository_local_enabled: bool = False
+    repository_local_roots: tuple[str, ...] = ()
+    repository_work_dir: str = ""
+    repository_max_bytes: int = 64 * 1024 * 1024
+    repository_max_file_bytes: int = 2 * 1024 * 1024
+    repository_max_files: int = 10000
+    openwiki_command: str = "openwiki"
+    openwiki_package_dir: str = ""
+    openwiki_version: str = ""
+    openwiki_timeout_seconds: int = 1800
+    openwiki_model: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -122,6 +133,17 @@ class Settings:
             temp_kb_ttl_hours=int(os.getenv("TEMP_KB_TTL_HOURS", "24")),
             config_encryption_key=os.getenv("CONFIG_ENCRYPTION_KEY", ""),
             project_root=project_root,
+            repository_local_enabled=_bool("REPOSITORY_LOCAL_ENABLED"),
+            repository_local_roots=tuple(filter(None, os.getenv("REPOSITORY_LOCAL_ROOTS", "").split(os.pathsep))),
+            repository_work_dir=os.getenv("REPOSITORY_WORK_DIR", f"{project_root}/data/repository_projects"),
+            repository_max_bytes=int(os.getenv("REPOSITORY_MAX_BYTES", str(64 * 1024 * 1024))),
+            repository_max_file_bytes=int(os.getenv("REPOSITORY_MAX_FILE_BYTES", str(2 * 1024 * 1024))),
+            repository_max_files=int(os.getenv("REPOSITORY_MAX_FILES", "10000")),
+            openwiki_command=os.getenv("OPENWIKI_COMMAND", "openwiki"),
+            openwiki_package_dir=os.getenv("OPENWIKI_PACKAGE_DIR", ""),
+            openwiki_version=os.getenv("OPENWIKI_VERSION", ""),
+            openwiki_timeout_seconds=int(os.getenv("OPENWIKI_TIMEOUT_SECONDS", "1800")),
+            openwiki_model=os.getenv("OPENWIKI_MODEL", ""),
         )
 
     @property

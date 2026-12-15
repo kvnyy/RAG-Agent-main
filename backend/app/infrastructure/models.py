@@ -198,6 +198,8 @@ class ChatModelAdapter:
         self.model_id = model_id or getattr(model, "model", model.__class__.__name__)
         self.timeout_seconds = timeout_seconds
         self.capabilities = frozenset({"stream", "usage", "cancellation", "timeout"})
+        if isinstance(model, OpenAICompatibleChatModel):
+            self.capabilities = self.capabilities | {"semantic_planning"}
 
     def generate(self, request):
         from ..rag.contracts.generation import RawGeneration

@@ -161,6 +161,7 @@ class IndexService:
         kb_id: str,
         profile_id: str | None = None,
         auto_activate: bool = True,
+        dispatcher_override: JobDispatcherPort | None = None,
     ) -> IndexVersion:
         require_role(context, Role.EDITOR)
         kb = self.repository.get_knowledge_base(kb_id, context.workspace_id)
@@ -211,7 +212,7 @@ class IndexService:
         }
         event_id = new_id("out")
         self.repository.create_index_build(index, sources, event_id=event_id, payload=payload)
-        self.dispatcher.submit(event_id, "build_index", payload)
+        (dispatcher_override or self.dispatcher).submit(event_id, "build_index", payload)
         self.repository.mark_outbox_done(event_id)
         return index
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .evidence import CodeEvidenceUnit, SourceType, UnitStatus
+from .evidence import CodeEvidenceUnit, UnitStatus
 
 
 @dataclass(slots=True)

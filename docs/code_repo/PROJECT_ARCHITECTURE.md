@@ -180,7 +180,8 @@ OpenWiki 的 Node/CLI 依赖留在基础设施层，应用层不感知其参数�
 
 构建主状态为 queued / running / succeeded / failed / cancelled，stage 标明
 snapshot / analyze / generate_docs / validate_docs / build_index / publish。
-保存阶段产物、生成器 checkpoint、错误类型和 attempt，重试不重复已完成且输入未变的阶段。
+保存快照、已校验文档阶段、错误类型和 attempt，重放时复用已完成且输入未变的阶段；
+进行中的 OpenWiki 原生 checkpoint 暂不恢复，CLI 失败后从固定快照重新生成。
 沿用现有 Outbox、JobRunner 租约与 fencing token，所有阶段发布检查当前执行所有权。
 重复 Worker 不得共享可写生成目录或覆盖已发布产物；重试只从已封存的 checkpoint 复制恢复。
 
@@ -205,9 +206,10 @@ source_type、path、symbol、line_start/end、content_hash、origin_evidence_re
 命令行/配置入口；长文件和长函数受控切分，避免漏掉启动或配置逻辑。
 解析失败降级为带准确行号的文本块，并记录原因；未知结构不输出确定的调用图。
 
-复用已有 BM25 + dense 检索及融合能力，增加符号/路径精确匹配。
+复用已有 dense 检索及融合管线，项目关键词检索读取授权 SQL 切片，并提升符号/路径词项权重。
+这避免多 worker 各自的本地 BM25 文件不同步；当前关键词检索按单个构建扫描，后续优化需以测量为依据。
 索引必须同时包含源码和文档，不能仅索引 Wiki。查询既有 workspace/KB/index 过滤
-同时校验构建归属；向量、BM25、精确匹配和后续符号扩展均使用同一授权范围。
+同时校验构建归属；向量、关键词及路径词项匹配均使用同一授权范围。
 版本归属采用显式映射校验，不能只依赖 metadata 或“latest”标签。
 
 去重只合并确认为同一内容/同一事实的单元。同路径同符号不代表内容重复；
@@ -240,12 +242,13 @@ source_type、path、symbol、line_start/end、content_hash、origin_evidence_re
 不承诺为已验证的最佳参数。查询分析、充分性检查、最终生成和修复全部计入统一预算；
 若剩余预算不足，保留最终作答额度，输出已确认部分。多源并发调用也逐次计数。
 
-充分性检查输出每项 requirement 的 covered / partial / missing 状态、支持证据 ID、
-未确认关系及可执行的下一步查询。高相似度只表示检索匹配，不能单独证明覆盖或真实性。
-模型不得引用候选集合之外的证据，也不能自行写入“检查已通过”状态。
+当前充分性检查输出 sufficient、支持证据 ID、未确认事实 gaps 和可执行的 next_queries；
+尚未提供逐项 requirement 的 covered/partial/missing 矩阵。高相似度只表示检索匹配，不能单独证明覆盖或真实性。
+模型不得引用候选集合之外的证据；其 sufficient 是证据评估结果，不会改写确定性的来源验证状态。
 
-停止原因固定为 evidence_sufficient、no_new_evidence、budget_exhausted、
-retrieval_failed 等可解释状态。用新证据 ID、内容与实际缺口覆盖变化识别重复和无收益；
+停止原因包括 sufficient_evidence、no_new_evidence、round_budget/query_budget/model_budget、
+invalid_plan_fallback、invalid_assessment、semantic_planning_unavailable 等可解释状态。
+当前无收益以新证据 ID 判断，查询按规范化文本去重；缺口状态由模型评估，尚不做内容近似去重。
 发现更多符号不必然代表取得进展，符号队列清空也不等于真实运行时调用图闭合。
 无法静态解析动态分派时，明确指出边界。
 
@@ -362,4 +365,18 @@ retrieval_failed 等可解释状态。用新证据 ID、内容与实际缺口覆
 - [OpenWiki repository 工具实现](https://github.com/langchain-ai/openwiki/blob/main/src/agent/docs-only-backend.ts)：
   已查看当前上游的读写和 shell 限制；实施时仍需固定并验证实际安装版本。
 
-本方案尚未运行新的 OpenWiki 生成，也未测量其文档质量，更未修改业务代码。
+设计时尚未运行真实 OpenWiki 生成；后续业务实现及实际验证状态见下方实施入口。文档语义质量仍需真实验收。
+# 实现入口（2026-12-14）
+
+当前实现及任务状态见 [实施报告](../../specs/code-repo-projects/implementation-report.md) 和
+[任务清单](../../specs/code-repo-projects/tasks.md)，运行步骤见
+[quickstart](../../specs/code-repo-projects/quickstart.md)。
+
+核心代码按 domain → application → infrastructure/API 组织；OpenWiki 校验和自适应策略在 code_repo 插件中。
+ProjectBuildService 组合固定快照、生成/校验、规范化、现有索引与原子发布；ProjectService 管理授权和版本会话。
+每个成功构建独占内部 KB，并记录固定 index_version_id；运行时显式解析此索引，而非随当前指针漂移。
+外部进程统一使用无 shell、输出/时间有界的适配器。问答复用检索/生成管线，规划与证据评估均受调用预算约束。
+
+引用定位校验不等于文档语义审核；当前报告明确记录 `semantic_review=not_performed`。
+真实 OpenWiki 维护任务质量尚需配置模型后验收，不能用单元测试结果代替。
+现在保留构建产物供恢复；自动回收、Git 对象库磁盘配额、远程分布式存储和跨项目问答不在本次实现范围。

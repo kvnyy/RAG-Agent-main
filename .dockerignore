@@ -9,6 +9,8 @@ __pycache__
 data/chroma_db
 data/object_store
 data/platform.db
+data/repository_projects/
+data/project-ui-preview.png
 frontend-react/node_modules
 frontend-react/dist
 tests

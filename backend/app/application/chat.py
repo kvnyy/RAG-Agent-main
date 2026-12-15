@@ -44,6 +44,8 @@ class ChatService:
         session_id: str | None = None,
         profile_overrides: dict[str, str] | None = None,
         max_context_tokens: int = 6000,
+        workflow_definition: dict[str, Any] | None = None,
+        run_metadata: dict[str, Any] | None = None,
     ) -> ChatRun:
         require_role(context, Role.VIEWER)
         if not question.strip():
@@ -89,7 +91,9 @@ class ChatService:
             "generation_mode": generation_mode,
         }
         preset_name = profile_overrides.get("preset", "") if profile_overrides else ""
-        base_definition = _thaw(workflow_preset(preset_name).config) if preset_name else workflow.config
+        base_definition = workflow_definition or (
+            _thaw(workflow_preset(preset_name).config) if preset_name else workflow.config
+        )
         workflow_definition = self._apply_profile_defaults(
             base_definition,
             retrieval.config if retrieval else {},
@@ -99,6 +103,7 @@ class ChatService:
         )
         self.workflow_catalog.validate(workflow_definition)
         snapshot = {
+            "project": dict(run_metadata or {}),
             "workflow_id": workflow.id,
             "workflow_name": f"preset:{preset_name}" if preset_name else workflow.name,
             "workflow": workflow_definition,

@@ -12,6 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__
 from .api.legacy import legacy_router
+from .api.project_routes import router as project_router
 from .api.routes import router
 from .bootstrap.settings import Settings
 from .domain.errors import DomainError
@@ -119,6 +120,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     application.include_router(router)
+    application.include_router(project_router)
     application.include_router(legacy_router)
     return application
 

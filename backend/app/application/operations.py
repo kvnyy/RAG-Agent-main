@@ -17,23 +17,25 @@ logger = logging.getLogger(__name__)
 class JobRunner:
     """Versioned envelope validation, explicit handlers and fenced at-least-once execution."""
 
-    def __init__(self, repository: RepositoryPort, ingestion, indexing, chat, *, lease_seconds: int = 60):
+    def __init__(self, repository: RepositoryPort, ingestion, indexing, chat, *, project_builds=None, lease_seconds: int = 60):
         self.repository = repository
         self.ingestion = ingestion
         self.indexing = indexing
         self.chat = chat
         self.lease_seconds = lease_seconds
+        self.project_builds = project_builds
         self.worker_id = f"worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.handlers = {
             "ingest_document": self._run_ingestion,
             "build_index": self._run_index,
             "chat_run": self._run_chat,
             "cleanup_temporary": self._run_cleanup,
+            "project_build": self._run_project_build,
         }
 
     @staticmethod
     def _aggregate(event_type: str, payload: dict) -> str:
-        key = {"ingest_document": "job_id", "build_index": "index_id", "chat_run": "run_id"}.get(event_type)
+        key = {"ingest_document": "job_id", "build_index": "index_id", "chat_run": "run_id", "project_build": "build_id"}.get(event_type)
         return str(payload.get(key, "temporary-cleanup") if key else "temporary-cleanup")
 
     @staticmethod
@@ -56,6 +58,11 @@ class JobRunner:
 
     def _run_cleanup(self, _payload: dict, _token: int) -> None:
         self.cleanup_temporary()
+
+    def _run_project_build(self, payload: dict, token: int) -> None:
+        if self.project_builds is None:
+            raise PermanentJobError("项目构建服务未配置")
+        self.project_builds.run(payload["build_id"], payload["workspace_id"], fencing_token=token)
 
     def __call__(self, event_type: str, payload: dict) -> None:
         if payload.get("_schema_version", "1.0") != "1.0":

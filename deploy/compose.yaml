@@ -31,6 +31,14 @@ x-backend-environment: &backend-environment
   OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
   FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+  REPOSITORY_WORK_DIR: /app/data/repository_projects
+  REPOSITORY_LOCAL_ENABLED: "false"
+  REPOSITORY_MAX_BYTES: ${REPOSITORY_MAX_BYTES:-67108864}
+  REPOSITORY_MAX_FILE_BYTES: ${REPOSITORY_MAX_FILE_BYTES:-2097152}
+  REPOSITORY_MAX_FILES: ${REPOSITORY_MAX_FILES:-10000}
+  OPENWIKI_VERSION: ${OPENWIKI_VERSION:-0.9.0}
+  OPENWIKI_MODEL: ${OPENWIKI_MODEL:-}
+  OPENWIKI_TIMEOUT_SECONDS: ${OPENWIKI_TIMEOUT_SECONDS:-1800}
 
 services:
   postgres:
@@ -87,6 +95,8 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
     environment: *backend-environment
+    volumes:
+      - repository-projects:/app/data/repository_projects
     depends_on:
       postgres:
         condition: service_healthy
@@ -113,6 +123,8 @@ services:
       dockerfile: backend/Dockerfile
     command: ["celery", "-A", "backend.app.infrastructure.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=4"]
     environment: *backend-environment
+    volumes:
+      - repository-projects:/app/data/repository_projects
     depends_on:
       postgres:
         condition: service_healthy
@@ -142,6 +154,7 @@ services:
       - "8080:80"
 
 volumes:
+  repository-projects:
   postgres-data:
   qdrant-data:
   redis-data:

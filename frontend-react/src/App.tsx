@@ -13,6 +13,8 @@ import { getCapabilities, getSession } from "./api/client";
 import { ChatPage } from "./pages/ChatPage";
 import { ConfigPage } from "./pages/ConfigPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { ProjectPage } from "./pages/ProjectPage";
 
 const { Header, Sider, Content } = Layout;
 const queryClient = new QueryClient({
@@ -26,6 +28,7 @@ const queryClient = new QueryClient({
 });
 
 const navItems = [
+  { key: "/projects", icon: <DatabaseOutlined />, label: "代码项目" },
   { key: "/chat", icon: <MessageOutlined />, label: "问答" },
   { key: "/knowledge", icon: <DatabaseOutlined />, label: "知识库" },
   { key: "/config", icon: <SettingOutlined />, label: "配置管理" },
@@ -100,7 +103,7 @@ function AppFrame() {
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[location.pathname.startsWith("/projects") ? "/projects" : location.pathname]}
           items={navItems}
           onClick={({ key }) => navigate(key)}
         />
@@ -145,6 +148,8 @@ function AppFrame() {
         </Header>
         <Content className="app-content">
           <Routes>
+            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path="/projects/:id" element={<ProjectPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/knowledge" element={<KnowledgePage />} />
             <Route path="/config" element={<ConfigPage />} />

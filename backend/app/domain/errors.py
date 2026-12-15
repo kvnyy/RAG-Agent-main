@@ -28,6 +28,10 @@ class DependencyUnavailableError(DomainError):
     status_code = 503
 
 
+class UnsupportedTextError(ValidationError):
+    code = "unsupported_text"
+
+
 class FencingError(ConflictError):
     code = "stale_fencing_token"
 

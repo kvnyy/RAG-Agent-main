@@ -14,7 +14,7 @@ JobHandler = Callable[[str, dict], None]
 
 
 def _envelope(event_id: str, event_type: str, payload: dict) -> dict:
-    aggregate_id = str(payload.get("job_id") or payload.get("index_id") or payload.get("run_id") or "")
+    aggregate_id = str(payload.get("job_id") or payload.get("index_id") or payload.get("run_id") or payload.get("build_id") or "")
     return {
         **payload,
         "_schema_version": "1.0",

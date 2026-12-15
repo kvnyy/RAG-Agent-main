@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from pathlib import Path
 from typing import Any
 
 from ..adaptive_rag.executor import AdaptiveRagExecutor
@@ -14,6 +15,8 @@ from ..application.configuration import ConfigService
 from ..application.indexing import IndexService
 from ..application.knowledge import IngestionService, KnowledgeService
 from ..application.operations import JobRunner
+from ..application.project_builds import ProjectBuildService
+from ..application.projects import ProjectService
 from ..application.scope import ScopeResolver
 from ..bootstrap.component_registry import ComponentRegistry
 from ..bootstrap.settings import Settings
@@ -21,6 +24,8 @@ from ..domain.documents import SUPPORTED_EXTENSIONS
 from ..domain.errors import DependencyUnavailableError
 from ..domain.models import Role, WorkspaceContext
 from ..plugins.builtin import build_builtin_stages
+from ..plugins.code_repo.keyword_retriever import RepositoryKeywordRetriever
+from ..plugins.code_repo.workflow import CodeRepoWorkflow
 from ..plugins.registry import LegacyWorkflowAdapter, PluginRegistry, PluginRegistryAdapter
 from ..rag.contracts.components import ComponentDescriptor
 from ..rag.generation.citations.validator import CitationValidator
@@ -59,8 +64,13 @@ from .embeddings import (
 )
 from .jobs import CeleryJobDispatcher, ImmediateJobDispatcher, OutboxRelay, ThreadJobDispatcher
 from .models import ChatModelAdapter, ExtractiveChatModel, OpenAICompatibleChatModel
+from .openwiki_generator import OpenWikiGenerator
 from .parsing import DocumentParser, DocumentParserAdapter, chunk_text
+from .project_retrieval import ProjectDenseRetriever
+from .project_store import SqlProjectStore
 from .repositories import RepositoryDocumentReadStore, SqlAlchemyRepository
+from .repository_analyzer import RepositoryAnalyzer
+from .repository_sources import GitRepositorySource
 from .secrets import SecretCodec
 from .storage import LocalObjectStorage, MinioObjectStorage, ObjectStoreAdapter
 from .vector import VectorStoreAdapter, create_vector_index
@@ -309,6 +319,9 @@ class ApplicationContainer:
             context = WorkspaceContext(
                 workspace_id=state.request.workspace_id, user_id=state.request.user_id, role=Role.VIEWER,
             )
+            project = state.config_snapshot.get("project", {})
+            if project.get("build_id"):
+                return self.projects.resolve_scope(context, project["build_id"])
             return scope_resolver.resolve_run(context, state.request.scope, state.request.question)
 
         pipeline_builder = PipelineBuilder(
@@ -327,6 +340,18 @@ class ApplicationContainer:
         self.registry.register_stage(AdaptiveRagStage(adaptive_executor))
         self.workflow_catalog = WorkflowCatalog(legacy=LegacyWorkflowAdapter(self.registry))
         self.workflow_catalog.register("standard_v1", StandardWorkflow(pipeline_builder))
+        project_retrieval = RetrievalPipeline(
+            DefaultPreProcessor(),
+            (ProjectDenseRetriever(self.repository, vector_store, self.document_read_store,
+                                   lambda index: EmbeddingAdapter(self._project_embedding(index))),
+             RepositoryKeywordRetriever(self.document_read_store)),
+            PostProcessorPipeline(reranker=RerankerAdapter(self.reranker), candidate_limit=8),
+            allow_partial=True,
+        )
+        project_pipelines = PipelineBuilder(
+            resolve_run_scope, project_retrieval, self.generation_pipeline, pipeline_builder.model_port_resolver,
+        )
+        self.workflow_catalog.register("code_repo_v1", CodeRepoWorkflow(project_pipelines))
         self.workflow_catalog.register("adaptive_rag_domain_v1", AdaptiveWorkflow(adaptive_executor))
         self.workflow_runtime = WorkflowRuntime(self.workflow_catalog, pipeline_builder)
         self.chat = ChatService(
@@ -336,11 +361,40 @@ class ApplicationContainer:
             events=self.events,
             workflow_catalog=self.workflow_catalog,
         )
+        self.project_store = SqlProjectStore(session_factory)
+        self.repository_source = GitRepositorySource(
+            Path(self.settings.repository_work_dir),
+            local_enabled=(self.settings.repository_local_enabled
+                           and self.settings.environment.lower() in {"development", "dev", "test"}
+                           and self.settings.auth_mode.lower() in {"dev", "disabled"}),
+            local_roots=tuple(Path(root) for root in self.settings.repository_local_roots),
+            max_bytes=self.settings.repository_max_bytes,
+            max_file_bytes=self.settings.repository_max_file_bytes,
+            max_files=self.settings.repository_max_files,
+        )
+        self.documentation_generator = OpenWikiGenerator(
+            version=self.settings.openwiki_version, command=self.settings.openwiki_command,
+            package_dir=self.settings.openwiki_package_dir,
+            model=self.settings.openwiki_model or self.settings.chat_model,
+            base_url=self.settings.chat_base_url, api_key=self.settings.chat_api_key,
+            timeout=self.settings.openwiki_timeout_seconds,
+        )
+        inline = ImmediateJobDispatcher(lambda kind, payload: self._runner_holder["runner"](kind, payload))
+        self.project_builds = ProjectBuildService(
+            self.project_store, self.repository, self.storage, self.repository_source,
+            self.documentation_generator, RepositoryAnalyzer(self.repository_source), self.indexing,
+            inline, self.events,
+        )
+        self.projects = ProjectService(
+            self.project_store, self.repository, self.repository_source, self.documentation_generator,
+            self.dispatcher, self.chat,
+        )
         self.runner = JobRunner(
             repository=self.repository,
             ingestion=self.ingestion,
             indexing=self.indexing,
             chat=self.chat,
+            project_builds=self.project_builds,
         )
         self._runner_holder["runner"] = self.runner
         self.config = ConfigService(
@@ -358,13 +412,22 @@ class ApplicationContainer:
         embedding = create_embedding(
             self.settings,
             type("FrozenIndexProfile", (), {"config": config})(),
-            secrets=profile.secret_values if profile is not None else {},
+            secrets={key: self.secret_codec.decrypt(value) for key, value in
+                     ((profile.secret_values or {}) if profile is not None else {}).items() if value},
         )
         vector_store = VectorStoreAdapter(self.vector_index)
         return IndexingPipeline(
             LegacyChunker(), DefaultChunkMetadataEnricher(),
             CompositeIndexWriter(vector_store, self.bm25_index, EmbeddingAdapter(embedding)),
             ManifestBuilder(),
+        )
+
+    def _project_embedding(self, index):
+        profile = self.repository.get_config_profile(index.profile_id, index.workspace_id)
+        secrets = {key: self.secret_codec.decrypt(value) for key, value in
+                   ((profile.secret_values or {}) if profile is not None else {}).items() if value}
+        return create_embedding(
+            self.settings, type("FrozenIndexProfile", (), {"config": index.profile_snapshot})(), secrets,
         )
 
     def _register_components(self) -> None:

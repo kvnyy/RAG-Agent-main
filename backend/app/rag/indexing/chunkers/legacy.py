@@ -30,7 +30,7 @@ class LegacyChunker:
                         document.document_version_id, len(chunks), value,
                         page=block.page, section=block.section,
                         source_location=block.source_location,
-                        metadata={"chunker_hash": chunker_hash},
+                        metadata={**dict(block.metadata), **dict(block.source_location), "chunker_hash": chunker_hash},
                     ))
                 if end >= len(text):
                     break
