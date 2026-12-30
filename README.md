@@ -1,102 +1,39 @@
-# 代码仓库接手问答平台（RAG-Agent）
+# 固件证据问答实验
 
-面向公开 GitHub Python 仓库的**项目接手与代码理解问答系统**：固定仓库的一个提交版本，
-把源码、原有项目文档与 OpenWiki 生成 Wiki 构建为带版本和行号定位的可溯源知识库，
-通过自然语言回答项目结构、符号位置、调用链、构建运行等问题，答案绑定文件路径与行号
-或文档章节，证据不足时拒答。
+给定**固定版本**的嵌入式固件源码与项目文档，研究问答系统该查哪些来源、如何用原文支持条件化结论，以及何时应补查或停止。研究依据见 [方法.md](方法.md)。这不是 Web 平台，不依赖数据库、任务队列或前端。
 
-平台内核保持领域中立（FastAPI + DDD 分层 + 插件化工作流），唯一内置业务域是
-`backend/app/plugins/code_repo/`。自适应检索（`adaptive_rag/`）作为通用路由能力保留，
-树搜索为可选对照，不依赖任何特定业务语料。
-
-## 架构
-
-```
-React 前端 (frontend-react)
-        │  REST / 兼容接口
-        ▼
-FastAPI（backend/app/api）
-        │
-应用层 application/  ── 领域层 domain/（RagState、Evidence、RagStage 协议，中立）
-        │
-基础设施 infrastructure/（容器装配、SQLAlchemy、BM25、本地向量、对象存储、Celery）
-        │
-rag/ 通用 RAG 组件（解析、索引、检索、重排、上下文装配、生成、引用校验）
-adaptive_rag/ 自适应三路由（直接回答 / 单步检索 / 多步检索）
-plugins/
-  └─ code_repo/  代码仓库接手问答域（本课题主线）
-```
-
-`code_repo` 域内部对应课题的三个支撑模块：
-
-| 模块 | 位置 | 职责 |
+| 模块 | 实现 | 实验协议 |
 |---|---|---|
-| 结构感知路由 | `plugins/code_repo/router.py` | direct / single_hop / multi_hop 三路径 |
-| 证据去噪融合 | `plugins/code_repo/evidence_fusion.py` | 不相关 / 重复一致 / 近名异实体 / 版本冲突四分类 |
-| IRCoT 多步检索 | `plugins/code_repo/ircot.py` | 代码实体线索、访问去重、无参考答案停止准则 |
-| 可溯源证据单元 | `plugins/code_repo/evidence.py` | e=(text, source_type, scope, version, locator, status) |
-| OpenWiki 接入 | `plugins/code_repo/openwiki/` | 读 `.claims`/`.page-manifest`，缺失自动退两源 |
-
-## 目录
-
-```
-backend/app/
-  api/            FastAPI 路由（routes + legacy 兼容）
-  application/    应用服务与端口
-  domain/         领域模型与协议（不依赖框架与基础设施）
-  infrastructure/ 容器、数据库、BM25、向量、存储、Celery
-  rag/            通用 RAG 组件
-  adaptive_rag/   自适应路由
-  plugins/code_repo/   代码仓库域
-  migrations/     Alembic 迁移（单条 baseline）
-experiments/code_repo/  离线 pilot 与评测（不随服务启动）
-tests/platform/   平台与 code_repo 契约测试
-frontend-react/   React 界面
-deploy/           Compose 配置
-```
+| RQ1 来源路由 | [routing.py](backend/routing.py) | [全库 BM25 vs 按意图选源](experiments/routing/README.md) |
+| RQ2 条件核验 | [verification.py](backend/verification.py) | [固定候选：原序直答 vs 条件核验](experiments/verification/README.md) |
+| RQ3 迭代与停止 | [iteration.py](backend/iteration.py) | [单轮、固定最多三轮、按缺项补查](experiments/iteration/README.md) |
 
 ## 快速开始
 
-```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r backend/requirements.txt
-# 本机 CPU 检索另需：pip install rank-bm25 sentence-transformers faiss-cpu
+从仓库根目录运行，建议使用 Python 3.12。
 
-# 数据库迁移（单条 baseline，默认 sqlite 到 data/platform.db）
-python -m alembic -c backend/alembic.ini upgrade head
-
-# 启动后端
-python -m uvicorn backend.app.main:app --reload --port 8000
-# 接口文档 http://127.0.0.1:8000/docs
+```text
+python -m pip install -r requirements.txt
+python -m backend.cli --help
+python -m pytest -q
+python -m ruff check backend tests/research
 ```
 
-聊天模型走 OpenAI 兼容接口（含国内 coding 套餐），从环境变量读取密钥；
-未配置时使用确定性的 `ExtractiveChatModel` 离线兜底，便于无 key 开发与测试。
+Tree-sitter C 未安装时，源码按行窗口切分并在结果中明确标记；要固定函数级切分，额外安装 `tree-sitter==0.25.2 tree-sitter-c==0.24.1` 并检查副产物 `locator_kinds`。检索阶段不需要模型。核验和迭代需要本机 Ollama（`127.0.0.1:11434`），`--model` 指向**已安装**的模型和标签，不在线下载，也不发送数据到远程服务。
 
-## 离线 pilot（第一阶段）
-
-```bash
-cp experiments/code_repo/configs/pilot_requests.example.yaml \
-   experiments/code_repo/configs/pilot.yaml   # 填仓库路径、冻结提交、模型快照
-export CODE_REPO_API_KEY=...                  # 不设则自动 dry-run
-python -m experiments.code_repo.run_pilot \
-  --config experiments/code_repo/configs/pilot.yaml
+```text
+python -m backend.cli routing --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --output data/routing-01
+python -m backend.cli verification --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --model MODEL:TAG --output data/verification-01
+python -m backend.cli iteration --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --model MODEL:TAG --output data/iteration-01
+python -m backend.cli score --run data/routing-01 --gold gold.json --output data/routing-01-score
+python -m backend.cli blind --run data/verification-01 --output data/verification-01-review
 ```
 
-pilot 对每题跑「直接生成」与「普通 BM25 RAG」两条件，把答案、引用定位、
-输入/输出 token、检索轮数与延迟逐题落 JSONL，用于取得失败模式基线。
-pilot 题目不进入正式测试集。
+## 输入与输出
 
-## 测试与质量
+- **快照清单**：UTF-8 JSON，包含 `snapshot` 和 `files`。每条文件记录包含 `id`（唯一）、`path`（相对快照根目录）、`role`（`code`、`requirement`、`protocol`、`doc`、`runtime`、`wiki` 之一）、`format`（`c`、`markdown`、`text`、`docx` 之一）、`revision`、原始字节的 `sha256`。`release` 为已知与其他资料对齐的发行版，否则填 `null` 或省略；`encoding` 默认 `utf-8-sig`；`conditions` 可选，仅填写**对整份文件成立**的条件。解析不运行目标代码。引用坐标为包含首尾的 1-based 行号或 DOCX 物理段落序号。Wiki 不进候选。
+- **题面**：JSON 数组，例如 `[{"qid":"Q01","question":"固件源码如何退出自动冲洗？"}]`。运行器拒绝额外字段，题面文件不放金标。
+- **可选金标**：独立 JSON，包含 `snapshot`、题面文件原始字节的 `questions_sha256` 与 `questions`。每题记录 `qid`、必需 `roles`、`groups`（必要证据组），可选 `needs_retrieval`（明确标记是否应检索）。每个组是一个非空的等价定位列表，如 `[{"source_id":"FW01","unit":"line","start":12,"end":16}]`。未标注证据组填空列表，不计入证据召回分母。`score` 只做检索触发、来源与坐标评分，不等同语义评分。
+- **产物**：每次使用新的本地输出目录；仓库内只写 Git 忽略的 `data/`。各组逐题记录在 `rows.jsonl`，模型和输入摘要在 `config.json`，冻结校验在 `seal.json`，调用、状态和预算汇总在 `summary.json`。`blind` 输出待人工复核的 `review.jsonl` 与单独的 `unblind.json`；评完再揭盲。原文、金标和输出不入库。
 
-```bash
-python -m pytest                                  # 全量契约测试
-python -m ruff check backend/app tests --config backend/pyproject.toml
-lint-imports backend/pyproject.toml              # 分层依赖边界
-```
-
-## 边界
-
-当前定位为公开 GitHub Python 仓库的项目接手问答，不做测试执行、测试用例生成、
-缺陷修复、维护决策、多语言与私有仓库权限体系。企业项目仅在取得授权后作为可选扩展，
-与公开仓库实验分开统计。
+**验证范围：** 三个流程有合成固件测试；新真实数据集待提供。当前可运行的检索是 BM25 对照，不代表已经实现或评估混合召回、论文外部基线或跨工程泛化。

@@ -4,7 +4,7 @@ __pycache__/
 .venv/
 venv/
 .env
-# 运行时数据目录：忽略一切，仅保留 .gitkeep
+# 本地语料与实验产物：忽略一切，仅保留 .gitkeep
 data/*
 !data/.gitkeep
 *.log
@@ -13,25 +13,13 @@ data/*
 .DS_Store
 Thumbs.db
 *.iml
-tests/*_result.json
-frontend-react/node_modules/
-frontend-react/dist/
 .pytest_cache/
 .ruff_cache/
 .import_linter_cache/
 .coverage
 htmlcov/
 
-backend/app/plugins/InstructRAG
 .env.*
 !.env.example
-!.env.platform.example
 build/
 dist/
-
-# code_repo 域：实验产物、含密钥/本地路径的实配、克隆仓库与生成 Wiki 不入库
-experiments/code_repo/runs/
-experiments/code_repo/configs/pilot.yaml
-experiments/code_repo/repos/
-experiments/code_repo/wiki/
-experiments/code_repo/questions/pilot_questions.json
