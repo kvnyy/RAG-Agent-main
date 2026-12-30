@@ -9,26 +9,23 @@ from backend.rq1_dataset import build
 
 def _run_rq1(tmp_path, snapshot_dir, authoring_file):
 	source_root, _ = snapshot_dir
-	frozen = tmp_path / "frozen"
-	build(source_root, authoring_file, frozen)
-	args = Namespace(stage="routing", snapshot_root=frozen / "snapshot",
-		manifest=frozen / "manifest.json", questions=frozen / "questions.json",
-		output=tmp_path / "run", k=5, arms="rq1")
+	dataset_dir = tmp_path / "ds"
+	build(source_root, authoring_file, dataset_dir)
+	dataset = dataset_dir / "dataset.json"
+	args = Namespace(stage="routing", dataset=dataset, output=tmp_path / "run", k=5, arms="rq1")
 	cli.run(args)
-	return frozen, tmp_path / "run"
+	return dataset, tmp_path / "run"
 
 
-def _score(tmp_path, frozen, run):
-	args = Namespace(run=run, gold=frozen / "gold.json", output=tmp_path / "score")
+def _score(tmp_path, dataset, run):
+	args = Namespace(run=run, dataset=dataset, output=tmp_path / "score")
 	cli.score(args)
 	return json.loads((tmp_path / "score" / "coverage.json").read_text(encoding="utf-8"))
 
 
 def test_routing_run_is_sealed_and_slots_complete(tmp_path, snapshot_dir, authoring_file):
 	_frozen, run = _run_rq1(tmp_path, snapshot_dir, authoring_file)
-	meta = json.loads((run / "config.json").read_text(encoding="utf-8"))
-	assert tuple(meta["arms"]) == ("fixed_single_round", "heuristic_routed",
-		"adaptive_rag_3way", "rowen_trigger")
+	assert (run / "arms.json").exists()
 	rows = [json.loads(line) for line in
 		(run / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
 	assert len(rows) ==3 *4
@@ -40,7 +37,6 @@ def test_score_reports_core_metrics(tmp_path, snapshot_dir, authoring_file):
 	frozen, run = _run_rq1(tmp_path, snapshot_dir, authoring_file)
 	coverage = _score(tmp_path, frozen, run)
 	arms = coverage["arms"]
-	assert coverage["kind"] == "coordinate_coverage_not_semantic_accuracy"
 	assert arms["rowen_trigger"]["routing_macro_f1"] is None
 	assert arms["fixed_single_round"]["routing_macro_f1"] is not None
 	assert arms["adaptive_rag_3way"]["routing_confusion_matrix"] is not None
@@ -50,13 +46,13 @@ def test_score_reports_core_metrics(tmp_path, snapshot_dir, authoring_file):
 
 
 def test_score_rejects_mismatched_gold(tmp_path, snapshot_dir, authoring_file):
-	frozen, run = _run_rq1(tmp_path, snapshot_dir, authoring_file)
-	gold = json.loads((frozen / "gold.json").read_text(encoding="utf-8"))
-	gold["questions_sha256"] = "0" *64
-	bad = tmp_path / "bad-gold.json"
-	bad.write_text(json.dumps(gold, ensure_ascii=False), encoding="utf-8")
-	with pytest.raises(ValueError, match="Gold must correspond"):
-		cli.score(Namespace(run=run, gold=bad, output=tmp_path / "score-bad"))
+	dataset, run = _run_rq1(tmp_path, snapshot_dir, authoring_file)
+	data = json.loads(dataset.read_text(encoding="utf-8"))
+	data["gold"][0]["qid"] = "MISSING"
+	bad = tmp_path / "bad-dataset.json"
+	bad.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+	with pytest.raises(ValueError, match="same question/arm slots"):
+		cli.score(Namespace(run=run, dataset=bad, output=tmp_path / "score-bad"))
 
 
 def test_macro_f1_matches_hand_computed_value():

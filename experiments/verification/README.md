@@ -3,7 +3,7 @@
 **假设：** 在候选完全相同的情况下，显式核对触发条件、来源角色和发行版，再逐结论绑定原文，可以减少错引和无依据的工程断言。
 
 ```text
-python -m backend.cli verification --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --model MODEL:TAG --output data/rq2
+python -m backend.cli verification --dataset dataset.json --model MODEL:TAG --output data/rq2
 python -m backend.cli blind --run data/rq2 --output data/rq2-review
 ```
 

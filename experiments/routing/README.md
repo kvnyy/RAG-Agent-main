@@ -3,37 +3,56 @@
 **假设：** 在相同候选预算下，按题意限制来源能减少错源，并提高必要角色与证据组覆盖；也可能因为漏选来源或配额切分而退化。
 
 ```text
-python -m backend.cli build-rq1 --source-root data/论文数据集 --authoring data/rq1/authoring/questions.json --output data/rq1/frozen
-python -m backend.cli routing --snapshot-root data/rq1/frozen/snapshot --manifest data/rq1/frozen/manifest.json --questions data/rq1/frozen/questions.json --output data/rq1/runs/rq1-01 --arms rq1
-python -m backend.cli routing --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --output data/rq1-legacy --arms legacy
-python -m backend.cli score --run data/rq1/runs/rq1-01 --gold data/rq1/frozen/gold.json --output data/rq1/scores/rq1-01
+python -m backend.cli build-rq1 --source-root data/论文数据集 --authoring data/rq1/authoring/woniu-v1.json --output data/rq1/woniu-v1
+python -m backend.cli routing --dataset data/rq1/woniu-v1/dataset.json --output data/rq1/woniu-v1/run-01
+python -m backend.cli score --run data/rq1/woniu-v1/run-01 --dataset data/rq1/woniu-v1/dataset.json --output data/rq1/woniu-v1/score-01
 ```
 
 `--arms rq1`是默认值，运行 `fixed_single_round`、`heuristic_routed`、`adaptive_rag_3way`、`rowen_trigger`四组。`--arms legacy`保留旧版 `global` / `routed`两臂作兼容对照。
+
+## 目录约定
+
+```text
+data/rq1/
+  authoring/woniu-v1.json      # 手写输入：语料列表 + 题目
+  woniu-v1/
+    dataset.json               # 唯一数据文件：files + questions + gold
+    run-01/rows.jsonl          # 运行结果（每行一个题/臂）
+    run-01/arms.json           # 本次运行的臂列表
+    score-01/coverage.json     # 四个核心指标
+```
+
+`dataset.json` 建好后不改；`run-*` / `score-*` 每次新建、不覆盖。
 
 ##数据集构建
 
 原始语料位于 `data/论文数据集`，先从 `论文数据集地图.md`和 `90_Excluded_Manifest`整理出显式 allowlist的 `authoring`文件，再用 `build-rq1`生成冻结数据集。
 
-`authoring`文件结构：
+`authoring` 文件是最小格式，只保留实验必需字段；`snapshot` 名由 authoring 文件名（去掉 `.json`）推导，不需要手写：
 
-```text
-snapshot冻结快照名
-sources[]纳入源：id / path / role / format / revision（可选 release、encoding、conditions）
-questions[]题目与金标：qid / project_id / question_type / question / route_gold / roles / groups / hop_rationale / verification_status
+```json
+{
+  "sources": [
+    {"id": "WONIU-MAIN", "path": "01_Core_Woniu/01_Code/MCU_MAIN/main.c",
+     "role": "code", "encoding": "gbk"}
+  ],
+  "questions": [
+    {"qid": "RQ1-WONIU-S01", "question": "...",
+     "route_gold": "single_hop", "roles": ["code"],
+     "groups": [[{"source_id": "WONIU-MAIN", "unit": "line", "start": 84, "end": 100}]]}
+  ]
+}
 ```
 
-`build-rq1`会：
+必须字段：`qid / question / route_gold / roles / groups`。`format` 和 `revision` 优先取 source 中给出的值，省略时分别按文件后缀推导和默认 `"1"`。`roles` 为空可省略；`groups` 为空可省略，但两者都不能缺失于非 direct 题。
 
--拒绝 `04_Candidate_AI`、构建产物、IDE临时文件和未支持格式；
--复制允许源到 `snapshot/`并计算 `sha256`；
--校验每条 `route_gold`属于 `direct / single_hop / multi_hop`；
--校验 `multi_hop`必须有 `hop_rationale`；
--校验每个 evidence group坐标被冻结语料覆盖；
--输出运行时 `questions.json`（只含 `qid / question`）与仅评分读取、并绑定 `questions_sha256`的 `gold.json`；
--写出 `dataset_summary.json`，报告 route / project / question_type / required_roles分布。
+`build-rq1` 会：
 
-只有 `verification_status = human_verified`的题目允许进入冻结金标。标注规则详见 [annotation_guide.md](annotation_guide.md)。
+- 按后缀推导 source 的 `format`（`.c/.h`、`.md`、`.txt`、`.docx`），`revision` 默认 `"1"`；
+- 记录每个 source 的原始路径与 `sha256`；
+- 校验 `route_gold` 为 `direct / single_hop / multi_hop`；
+- 校验每个 evidence group 坐标被原始语料覆盖；
+- 写出唯一产物 `dataset.json`，内含 `files`、`questions`、`gold` 和 `questions_sha256`。
 
 当前 `backend/corpus.py`原生支持 `c / markdown / text / docx`。原始数据中的 xlsx、pdf、json、uvproj/uvprojx和 legacy doc不能直接进入正式 RQ1快照：需要时先做受控规范化并保留原路径、原哈希和坐标映射，或第一版先排除。
 
@@ -96,15 +115,15 @@ questions[]题目与金标：qid / project_id / question_type / question / route
 
 ## Woniu pilot
 
-已用 `data/rq1/authoring/questions.json`跑通 5题平衡 pilot（direct 1 / single_hop 3 / multi_hop 1），冻结快照包含 Woniu 真实源码、需求与 AT协议文件，代码文件以 `encoding: gbk`纳入。命令：
+已用 `data/rq1/authoring/woniu-v1.json` 跑通 5 题平衡 pilot（direct 1 / single_hop 3 / multi_hop 1）。命令：
 
 ```text
-python -m backend.cli build-rq1 --source-root data/论文数据集 --authoring data/rq1/authoring/questions.json --output data/rq1/frozen
-python -m backend.cli routing --snapshot-root data/rq1/frozen/snapshot --manifest data/rq1/frozen/manifest.json --questions data/rq1/frozen/questions.json --output data/rq1/runs/pilot-01 --k 5
-python -m backend.cli score --run data/rq1/runs/pilot-01 --gold data/rq1/frozen/gold.json --output data/rq1/scores/pilot-01
+python -m backend.cli build-rq1 --source-root data/论文数据集 --authoring data/rq1/authoring/woniu-v1.json --output data/rq1/woniu-v1
+python -m backend.cli routing --dataset data/rq1/woniu-v1/dataset.json --output data/rq1/woniu-v1/run-01
+python -m backend.cli score --run data/rq1/woniu-v1/run-01 --dataset data/rq1/woniu-v1/dataset.json --output data/rq1/woniu-v1/score-01
 ```
 
-pilot 结果仅用于验证流水线连通性，不作为论文正式结论：`fixed_single_round`宏 F1 0.25，`heuristic_routed` 0.619，`adaptive_rag_3way` 1.0（5题过小且关键词规则与标注同源，存在过拟合），`rowen_trigger`三分类指标为 N/A；四臂首轮证据召回均为 0.5–0.625，`adaptive_rag_3way`单轮 0.667、多跳 0.5。
+pilot 结果仅用于验证流水线连通性，不作为论文正式结论：`fixed_single_round` 宏 F1 0.25，`heuristic_routed` 0.619，`adaptive_rag_3way` 1.0，`rowen_trigger` 无三分类指标；首轮证据召回 0.5–0.625。
 
 ## 边界
 

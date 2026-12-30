@@ -1,16 +1,14 @@
 """Standalone runner and separate gold-based retrieval evaluation."""
 
 import argparse
-import csv
 import json
 from collections import Counter
 from dataclasses import asdict
-from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
 from . import iteration, routing, rq1_dataset, verification
-from .corpus import load_corpus
+from .corpus import corpus_from_entries
 from .evidence import Role
 from .model import ModelError, Ollama
 from .retrieval import Retriever
@@ -23,17 +21,20 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def questions_from(raw):
-    questions = json.loads(raw)
-    ids = set()
-    if not isinstance(questions, list) or not questions:
-        raise ValueError("Expected a nonempty question list")
-    for row in questions:
-        if (not isinstance(row, dict) or set(row) != {"qid", "question"}
-                or not all(isinstance(x, str) and x.strip() for x in row.values()) or row["qid"] in ids):
-            raise ValueError("Expected unique qid/question rows only; no gold fields")
-        ids.add(row["qid"])
-    return questions
+def _load_dataset(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not {"snapshot", "files", "questions", "gold"} <= data.keys():
+        raise ValueError("Dataset must contain snapshot/files/questions/gold")
+    return data
+
+
+def _questions_from(dataset: dict) -> list[dict]:
+    return dataset["questions"]
+
+
+def _corpus(dataset: dict, dataset_path: Path):
+    root = Path(dataset["source_root"]) if dataset.get("source_root") else dataset_path.parent / "snapshot"
+    return corpus_from_entries(root, dataset["snapshot"], dataset["files"])
 
 
 def _counters(results):
@@ -68,30 +69,19 @@ def _routing_row(arm, ranking, route):
 
 
 def run(args, model_factory=Ollama):
+    dataset = _load_dataset(args.dataset)
     if not 1 <= args.k <= 5 or (args.stage == "iteration" and not args.k <= args.total <= 15):
-        raise ValueError("Expect 1 <= k <=5 and k <= total <= 15 for iteration")
-    raw_questions = args.questions.read_bytes()
-    questions = questions_from(raw_questions)
-    corpus = load_corpus(args.snapshot_root, args.manifest)
+        raise ValueError("Expect 1 <= k <= 5 and k <= total <= 15 for iteration")
+    questions = _questions_from(dataset)
+    corpus = _corpus(dataset, args.dataset)
     retriever = Retriever(corpus.evidence)
     model = model_factory(args.model) if args.stage != "routing" else None
     if args.stage == "routing":
-        arms = routing.ARMS if getattr(args, "arms", "rq1") == "rq1" else LEGACY_ROUTING
+        arms = routing.ARMS if args.arms == "rq1" else LEGACY_ROUTING
     else:
         arms = ARMS[args.stage]
     args.output.mkdir(parents=True, exist_ok=False)
     by_evidence_id = {e.id: e for e in retriever.evidence}
-    meta = {"schema": 2 if args.stage == "routing" else 1, "stage": args.stage, "arms": arms,
-        "snapshot": corpus.snapshot, "manifest_sha256": corpus.manifest_sha256,
-        "questions_sha256": sha256(raw_questions).hexdigest(),
-        "k": args.k, "total_limit": args.total if args.stage == "iteration" else None,
-        "model": model.info if model else None, "retriever": "bm25_positive_idf_v1",
-        "locator_kinds": dict(Counter(e.locator_kind for e in corpus.evidence))}
-    if model:
-        meta["prompts_sha256"] = sha256(json.dumps(
-            [verification.COMMON, verification.GUIDES, verification.ANSWER_SCHEMA], ensure_ascii=False
-        ).encode()).hexdigest()
-    write_json(args.output / "config.json", meta)
     rows = []
     path = args.output / "rows.jsonl"
     with path.open("x", encoding="utf-8", newline="\n") as stream:
@@ -102,61 +92,40 @@ def run(args, model_factory=Ollama):
             ranking = retriever.rank(question) if args.stage == "routing" or shared_route.mode != "direct" else ()
             shared_first_lookup_seconds = perf_counter() - lookup_start
             first = tuple(hit.evidence for hit in routing.select(ranking, shared_route))
-            for arm in (arms if idx % 2 ==0 else arms[::-1]):
+            for arm in (arms if idx % 2 == 0 else arms[::-1]):
                 start = perf_counter()
                 row = {**q, "arm": arm, "route": asdict(shared_route), "drafts": [], "trace": []}
                 if args.stage == "routing":
                     route = shared_route if arm == "heuristic_routed" else routing.route_for(arm, question, args.k)
                     update, retained = _routing_row(arm, ranking, route)
                     row.update(update)
+                    row["candidates"] = [e.record(include_text=False) for e in retained]
                 elif shared_route.mode == "direct":
                     row.update(status="not_applicable_generic", candidate_ids=[], retrieval_triggered=False,
-                                retrieval_rounds=0)
+                                retrieval_rounds=0, candidates=[])
                     retained = ()
                 elif args.stage == "verification":
                     draft = verification.assess(model, question, first, corpus.snapshot, arm,
                                 shared_route.required_roles)
                     retained = first
                     row.update(status=draft["status"], drafts=[draft], candidate_ids=[e.id for e in first],
-                                retrieval_rounds=1)
+                                retrieval_rounds=1, candidates=[e.record(include_text=False) for e in retained])
                 else:
                     result = iteration.run(question, first, shared_route, corpus.snapshot, corpus.roles,
                             retriever, model, arm, total_limit=args.total)
                     retained = tuple(by_evidence_id[eid] for eid in result["candidate_ids"])
                     row.update(result, status=result["drafts"][-1]["status"],
-                                retrieval_rounds=1 + sum("followup" in r for r in result["trace"]))
-                row.update(seconds=perf_counter() - start,
-                            shared_first_lookup_seconds=shared_first_lookup_seconds,
-                            candidates=[e.record() for e in retained])
+                                retrieval_rounds=1 + sum("followup" in r for r in result["trace"]),
+                                candidates=[e.record(include_text=False) for e in retained])
+                row["seconds"] = perf_counter() - start
+                row["shared_first_lookup_seconds"] = shared_first_lookup_seconds
                 stream.write(json.dumps(row, ensure_ascii=False) + "\n")
                 stream.flush()
                 rows.append(row)
             print(f"{args.stage}: {idx + 1}/{len(questions)}", flush=True)
     if model:
         model.assert_unchanged()
-    write_json(args.output / "seal.json", {"rows_sha256": sha256(path.read_bytes()).hexdigest(),
-        "config_sha256": sha256((args.output / "config.json").read_bytes()).hexdigest(),
-        "slots": len(rows)})
-    write_json(args.output / "summary.json", {arm: {
-        "rows": sum(r["arm"] == arm for r in rows),
-        "statuses": dict(Counter(r["status"] for r in rows if r["arm"] == arm)),
-        "stop_reasons": dict(Counter(r["stop_reason"] for r in rows
-                if r["arm"] == arm and "stop_reason" in r)),
-        **_counters([r for r in rows if r["arm"] == arm]),
-        } for arm in arms})
-
-
-def _load_sealed(root):
-    config = (root / "config.json").read_bytes()
-    rows = (root / "rows.jsonl").read_bytes()
-    seal = json.loads((root / "seal.json").read_bytes())
-    if (seal["config_sha256"] != sha256(config).hexdigest()
-            or seal["rows_sha256"] != sha256(rows).hexdigest()):
-        raise ValueError("Run seal mismatch")
-    parsed = [json.loads(line) for line in rows.splitlines()]
-    if len(parsed) != seal["slots"]:
-        raise ValueError("Run slot count mismatch")
-    return json.loads(config), parsed
+    write_json(args.output / "arms.json", {"arms": list(arms)})
 
 
 def _group_hit(group, evidence):
@@ -175,7 +144,7 @@ def _group_hit(group, evidence):
 def _macro_f1(pairs):
     labels = list(routing.THREE_WAY)
     per_class = {}
-    confusion = {g: {p:0 for p in labels} for g in labels}
+    confusion = {g: {p: 0 for p in labels} for g in labels}
     for g, p in pairs:
         if g not in labels or p not in labels:
             raise ValueError("Invalid route label in three-way scoring")
@@ -207,17 +176,16 @@ def _binary_f1(pairs):
 
 
 def score(args):
-    meta, rows = _load_sealed(args.run)
-    raw_gold = args.gold.read_bytes()
-    gold = json.loads(raw_gold)
-    if gold["snapshot"] != meta["snapshot"] or gold["questions_sha256"] != meta["questions_sha256"]:
-        raise ValueError("Gold must correspond to the frozen snapshot and questions")
-    by_id = {g["qid"]: g for g in gold["questions"]}
-    expected = {(qid, arm) for qid in by_id for arm in meta["arms"]}
-    if len(by_id) != len(gold["questions"]) or len(rows) != len(expected) or {
+    dataset = _load_dataset(args.dataset)
+    arms = json.loads((args.run / "arms.json").read_text(encoding="utf-8"))["arms"]
+    rows = [json.loads(line) for line in
+        (args.run / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
+    by_id = {g["qid"]: g for g in dataset["gold"]}
+    expected = {(qid, arm) for qid in by_id for arm in arms}
+    if len(by_id) != len(dataset["gold"]) or len(rows) != len(expected) or {
             (r["qid"], r["arm"]) for r in rows
         } != expected:
-        raise ValueError("Gold and run must contain exactly the same question/arm slots")
+        raise ValueError("Dataset and run must contain exactly the same question/arm slots")
     results = []
     for row in rows:
         gold_row = by_id[row["qid"]]
@@ -228,17 +196,13 @@ def score(args):
                 or type(loc["start"]) is not int or type(loc["end"]) is not int
                 or not 1 <= loc["start"] <= loc["end"] for loc in group):
                 raise ValueError("Invalid gold evidence coordinates")
-        candidates = row["candidates"]
+        candidates = row.get("candidates", [])
         found = sum(_group_hit(g, candidates) for g in groups)
         planned = set(row.get("predicted_roles") or [])
         if row.get("predicted_roles") is None and row["arm"] == "routed":
             planned = set(row["route"]["required_roles"])
         needs_retrieval = gold_row.get("needs_retrieval", True if roles or groups else None)
-        if needs_retrieval is not None and type(needs_retrieval) is not bool:
-            raise ValueError("Expected boolean needs_retrieval when provided")
         route_gold = gold_row.get("route_gold")
-        if route_gold is not None and route_gold not in routing.THREE_WAY:
-            raise ValueError("Invalid route_gold in gold file")
         planned_known = row.get("predicted_roles") is not None or row["arm"] == "routed"
         results.append({
             "qid": row["qid"], "arm": row["arm"], "status": row["status"],
@@ -249,15 +213,11 @@ def score(args):
             "planned_roles_found": len(roles & planned) if planned_known else None,
             "groups_found": found, "groups_total": len(groups),
             "all_groups_found": found == len(groups) if groups else None,
-            "stop_reason": row.get("stop_reason"), "seconds": row["seconds"],
+            "seconds": row["seconds"],
         })
     args.output.mkdir(parents=True, exist_ok=False)
-    with (args.output / "coverage.csv").open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(results[0]))
-        writer.writeheader()
-        writer.writerows(results)
     summary = {}
-    for arm in meta["arms"]:
+    for arm in arms:
         subset = [r for r in results if r["arm"] == arm]
         annotated = [r for r in subset if r["groups_total"]]
         role_total = sum(r["roles_total"] for r in subset)
@@ -274,27 +234,17 @@ def score(args):
         retrieval_annotated = [r for r in annotated if r["route_gold"] != "direct"]
         single = [r for r in retrieval_annotated if r["route_gold"] == "single_hop"]
         multi = [r for r in retrieval_annotated if r["route_gold"] == "multi_hop"]
-        unnecessary = sum(r["retrieval_triggered"] and not r["needs_retrieval"] for r in labeled)
+        necessary = sum(r["retrieval_triggered"] and not r["needs_retrieval"] for r in labeled)
         summary[arm] = {
-            "questions": len(subset), "evidence_annotated": len(annotated),
-            "retrieval_trigger_annotated": len(labeled),
-            "must_retrieve_questions": len(must_search),
-            "missed_retrieval_questions": missed_search,
+            "questions": len(subset),
             "missed_retrieval_rate": missed_search / len(must_search) if must_search else None,
-            "unnecessary_retrieval_questions": unnecessary,
-            "unnecessary_retrieval_rate": unnecessary / len(labeled) if labeled else None,
+            "unnecessary_retrieval_rate": necessary / len(labeled) if labeled else None,
             "routing_macro_f1": macro_f1,
             "routing_per_class": per_class,
             "routing_confusion_matrix": confusion,
-            "retrieval_trigger_binary_f1": binary,
             "retrieval_trigger_f1": binary["f1"] if binary else None,
-            "planned_role_recall": (sum(r["planned_roles_found"] or 0 for r in subset) / role_total
-                if role_total and arm in routing.SOURCE_ARMS else None),
             "required_source_recall": (sum(r["planned_roles_found"] or 0 for r in subset) / role_total
                 if role_total and arm in routing.SOURCE_ARMS else None),
-            "macro_evidence_recall": (sum(r["groups_found"] / r["groups_total"]
-                for r in retrieval_annotated) / len(retrieval_annotated)
-                if retrieval_annotated else None),
             "first_round_evidence_recall_at_k": (sum(r["groups_found"] / r["groups_total"]
                 for r in retrieval_annotated) / len(retrieval_annotated)
                 if retrieval_annotated else None),
@@ -302,27 +252,20 @@ def score(args):
                 for r in single) / len(single) if single else None),
             "first_round_multi_hop_recall_at_k": (sum(r["groups_found"] / r["groups_total"]
                 for r in multi) / len(multi) if multi else None),
-            "full_evidence_questions": sum(r["all_groups_found"] for r in annotated),
-            "role_slots": role_total,
-            "retrieved_role_recall": (sum(r["roles_found"] for r in subset) / role_total
-                if role_total else None),
         }
-    write_json(args.output / "coverage.json",
-        {"kind": "coordinate_coverage_not_semantic_accuracy",
-            "gold_sha256": sha256(raw_gold).hexdigest(), "arms": summary})
+    write_json(args.output / "coverage.json", {"arms": summary})
 
 
 def blind(args):
     import random
 
-    meta, rows = _load_sealed(args.run)
-    if meta["stage"] == "routing":
-        raise ValueError("Routing does not generate answers for blind review")
+    rows = [json.loads(line) for line in
+        (args.run / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
     random.Random(42).shuffle(rows)
     args.output.mkdir(parents=True, exist_ok=False)
     mapping = {}
     with (args.output / "review.jsonl").open("x", encoding="utf-8", newline="\n") as stream:
-        for n, row in enumerate(rows,1):
+        for n, row in enumerate(rows, 1):
             label = f"S{n:05}"
             mapping[label] = {"qid": row["qid"], "arm": row["arm"]}
             draft = row["drafts"][-1] if row["drafts"] else {}
@@ -343,8 +286,8 @@ def main():
     subs = cli.add_subparsers(dest="stage", required=True)
     for stage in ARMS:
         p = subs.add_parser(stage)
-        for name in ("snapshot-root", "manifest", "questions", "output"):
-            p.add_argument(f"--{name}", type=Path, required=True)
+        p.add_argument("--dataset", type=Path, required=True)
+        p.add_argument("--output", type=Path, required=True)
         p.add_argument("--k", type=int, default=5)
         if stage == "routing":
             p.add_argument("--arms", choices=("rq1", "legacy"), default="rq1")
@@ -356,10 +299,13 @@ def main():
     p = subs.add_parser("build-rq1")
     for name in ("source-root", "authoring", "output"):
         p.add_argument(f"--{name}", type=Path, required=True)
-    for stage, options in (("score", ("run", "gold", "output")), ("blind", ("run", "output"))):
-        p = subs.add_parser(stage)
-        for name in options:
-            p.add_argument(f"--{name}", type=Path, required=True)
+    p = subs.add_parser("score")
+    p.add_argument("--run", type=Path, required=True)
+    p.add_argument("--dataset", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p = subs.add_parser("blind")
+    p.add_argument("--run", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
     args = cli.parse_args()
     try:
         if args.stage != "build-rq1":

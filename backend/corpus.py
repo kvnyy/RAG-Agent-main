@@ -137,6 +137,21 @@ def _sources(root, source, snapshot):
                                section=label if fmt == "markdown" else "", conditions=conditions, locator_kind=kind)
 
 
+def corpus_from_entries(root: Path, snapshot: str, files: list[dict]) -> Corpus:
+    root = root.resolve(strict=True)
+    evidence, ids, paths, roles = [], set(), set(), set()
+    for source in files:
+        if source["id"] in ids or source["path"].casefold() in paths:
+            raise ValueError("Duplicate source ID or path")
+        ids.add(source["id"])
+        paths.add(source["path"].casefold())
+        roles.add(Role(source["role"]))
+        evidence.extend(_sources(root, source, snapshot))
+    if not evidence:
+        raise ValueError("No usable chunks in snapshot")
+    return Corpus(snapshot, tuple(evidence), frozenset(roles), sha256(json.dumps(files, sort_keys=True).encode()).hexdigest())
+
+
 def load_corpus(root: Path, manifest: Path) -> Corpus:
     root = root.resolve(strict=True)
     raw = manifest.read_bytes()
@@ -144,7 +159,6 @@ def load_corpus(root: Path, manifest: Path) -> Corpus:
     snapshot = data["snapshot"]
     if not isinstance(snapshot, str) or not snapshot.strip() or not isinstance(data["files"], list) or not data["files"]:
         raise ValueError("Invalid or empty snapshot manifest")
-    evidence, ids, paths, roles = [], set(), set(), set()
     for source in data["files"]:
         if not all(isinstance(source.get(key), str) and source[key].strip() for key in
                    ("id", "path", "role", "format", "revision", "sha256")):
@@ -154,12 +168,4 @@ def load_corpus(root: Path, manifest: Path) -> Corpus:
         if (release is not None and (not isinstance(release, str) or not release.strip())
                 or not isinstance(conditions, list) or not all(isinstance(c, str) and c.strip() for c in conditions)):
             raise ValueError("Invalid release or conditions")
-        if source["id"] in ids or source["path"].casefold() in paths:
-            raise ValueError("Duplicate source ID or path")
-        ids.add(source["id"])
-        paths.add(source["path"].casefold())
-        roles.add(Role(source["role"]))
-        evidence.extend(_sources(root, source, snapshot))
-    if not evidence:
-        raise ValueError("No usable chunks in snapshot")
-    return Corpus(snapshot, tuple(evidence), frozenset(roles), sha256(raw).hexdigest())
+    return corpus_from_entries(root, snapshot, data["files"])

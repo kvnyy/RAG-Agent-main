@@ -65,41 +65,28 @@ def	_write(root:	Path,	relative:	str,	content:	str)	->	str:
 
 def	authoring_payload()	->	dict:
 	return	{
-	"snapshot":	"synthetic-rq1-v1-builder",
 	"sources":	[
-	{"id":	"SRC1",	"path":	"src/main.c",	"role":	"code",	"format":	"c",	"revision":	"1"},
-	{"id":	"REQ1",	"path":	"req/requirements.txt",	"role":	"requirement",
-	"format":	"text",	"revision":	"1"},
-	{"id":	"DOC1",	"path":	"docs/manual.md",	"role":	"doc",	"format":	"markdown",
-	"revision":	"1"},
+	{"id":	"SRC1",	"path":	"src/main.c",	"role":	"code"},
+	{"id":	"REQ1",	"path":	"req/requirements.txt",	"role":	"requirement"},
+	{"id":	"DOC1",	"path":	"docs/manual.md",	"role":	"doc"},
 	],
 	"questions":	[
 	{
 	"qid":	"Q-DIRECT",
-	"project_id":	"synthetic",
-	"question_type":	"concept",
 	"question":	"什么是状态机？",
 	"route_gold":	"direct",
 	"roles":	[],
 	"groups":	[],
-	"hop_rationale":	"通用概念，不需要项目语料",
-	"verification_status":	"human_verified",
 	},
 	{
 	"qid":	"Q-SINGLE",
-	"project_id":	"synthetic",
-	"question_type":	"code_understanding",
 	"question":	"main.c中启动冲洗阈值是多少？",
 	"route_gold":	"single_hop",
 	"roles":	["code"],
 	"groups":	[[{"source_id":	"SRC1",	"unit":	"line",	"start":3,	"end":11}]],
-	"hop_rationale":	"一次检索即可定位宏定义",
-	"verification_status":	"human_verified",
 	},
 	{
 	"qid":	"Q-MULTI",
-	"project_id":	"synthetic",
-	"question_type":	"requirement_to_code",
 	"question":	"需求中的启动冲洗30秒如何对应到代码实现？",
 	"route_gold":	"multi_hop",
 	"roles":	["requirement",	"code"],
@@ -107,8 +94,6 @@ def	authoring_payload()	->	dict:
 	[{"source_id":	"REQ1",	"unit":	"line",	"start":1,	"end":1}],
 	[{"source_id":	"SRC1",	"unit":	"line",	"start":3,	"end":11}],
 	],
-	"hop_rationale":	"先在需求中确认30秒阈值，再据此定位代码宏定义",
-	"verification_status":	"human_verified",
 	},
 	],
 	}

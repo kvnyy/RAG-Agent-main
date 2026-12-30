@@ -3,8 +3,8 @@
 **假设：** 有原文线索时按缺项补查，能补齐分散证据；资料清单没有运行记录时，可以保留静态结论而不浪费后续检索。预算用尽不能当作资料不存在。
 
 ```text
-python -m backend.cli iteration --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --model MODEL:TAG --k 5 --total 15 --output data/rq3
-python -m backend.cli score --run data/rq3 --gold gold.json --output data/rq3-score
+python -m backend.cli iteration --dataset dataset.json --model MODEL:TAG --k 5 --total 15 --output data/rq3
+python -m backend.cli score --run data/rq3 --dataset dataset.json --output data/rq3-score
 python -m backend.cli blind --run data/rq3 --output data/rq3-review
 ```
 
