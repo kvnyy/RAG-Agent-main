@@ -3,9 +3,39 @@
 **假设：** 在相同候选预算下，按题意限制来源能减少错源，并提高必要角色与证据组覆盖；也可能因为漏选来源或配额切分而退化。
 
 ```text
-python -m backend.cli routing --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --output data/rq1
-python -m backend.cli score --run data/rq1 --gold gold.json --output data/rq1-score
+python -m backend.cli build-rq1 --source-root data/论文数据集 --authoring data/rq1/authoring/questions.json --output data/rq1/frozen
+python -m backend.cli routing --snapshot-root data/rq1/frozen/snapshot --manifest data/rq1/frozen/manifest.json --questions data/rq1/frozen/questions.json --output data/rq1/runs/rq1-01 --arms rq1
+python -m backend.cli routing --snapshot-root SNAPSHOT_DIR --manifest manifest.json --questions questions.json --output data/rq1-legacy --arms legacy
+python -m backend.cli score --run data/rq1/runs/rq1-01 --gold data/rq1/frozen/gold.json --output data/rq1/scores/rq1-01
 ```
+
+`--arms rq1`是默认值，运行 `fixed_single_round`、`heuristic_routed`、`adaptive_rag_3way`、`rowen_trigger`四组。`--arms legacy`保留旧版 `global` / `routed`两臂作兼容对照。
+
+##数据集构建
+
+原始语料位于 `data/论文数据集`，先从 `论文数据集地图.md`和 `90_Excluded_Manifest`整理出显式 allowlist的 `authoring`文件，再用 `build-rq1`生成冻结数据集。
+
+`authoring`文件结构：
+
+```text
+snapshot冻结快照名
+sources[]纳入源：id / path / role / format / revision（可选 release、encoding、conditions）
+questions[]题目与金标：qid / project_id / question_type / question / route_gold / roles / groups / hop_rationale / verification_status
+```
+
+`build-rq1`会：
+
+-拒绝 `04_Candidate_AI`、构建产物、IDE临时文件和未支持格式；
+-复制允许源到 `snapshot/`并计算 `sha256`；
+-校验每条 `route_gold`属于 `direct / single_hop / multi_hop`；
+-校验 `multi_hop`必须有 `hop_rationale`；
+-校验每个 evidence group坐标被冻结语料覆盖；
+-输出运行时 `questions.json`（只含 `qid / question`）与仅评分读取、并绑定 `questions_sha256`的 `gold.json`；
+-写出 `dataset_summary.json`，报告 route / project / question_type / required_roles分布。
+
+只有 `verification_status = human_verified`的题目允许进入冻结金标。标注规则详见 [annotation_guide.md](annotation_guide.md)。
+
+当前 `backend/corpus.py`原生支持 `c / markdown / text / docx`。原始数据中的 xlsx、pdf、json、uvproj/uvprojx和 legacy doc不能直接进入正式 RQ1快照：需要时先做受控规范化并保留原路径、原哈希和坐标映射，或第一版先排除。
 
 ## 实验设计
 
@@ -17,7 +47,14 @@ python -m backend.cli score --run data/rq1 --gold gold.json --output data/rq1-sc
 - **Adaptive-RAG：** 按问题复杂度选择直接回答、单轮检索或多跳检索。
 - **Rowen：** 仅比较是否触发检索，不比较来源选择粒度。
 
-现有可运行实现中的 `global` 与 `routed` 继续作为项目内工程基线：`global` 不分来源直接取前 K；`routed` 先判断是否为明确的非项目概念题，再为工程题分配来源角色和配额。两组使用同一份 BM25 结果。跨来源不自动解释为多轮；无候选的角色不从其他来源补位。K 默认 5，排序按分数及固定坐标破同分，重复坐标不占槽位。
+实现状态：
+
+- `fixed_single_round`：全局 top-K，固定预测 single_hop，不预测来源。
+- `heuristic_routed`：沿用 `global` / `routed`关键词规则与来源角色配额；retrieve分支当前映射为 `single_hop`，不冒充三分类分类器。
+- `adaptive_rag_3way`：当前为可运行的关键词三分类基线（direct / single_hop / multi_hop），后续可替换为固定模型的结构化三分类。
+- `rowen_trigger`：二分类触发基线，只报告触发指标；三分类指标记为 N/A，不虚构 single_hop / multi_hop标签。
+
+所有 RQ1 arms使用同一份 BM25结果、同一 K（默认5）和同一冻结语料。`fixed_single_round`与 `rowen_trigger`使用全局选择；`heuristic_routed`与 `adaptive_rag_3way`使用来源角色配额选择。跨来源不自动解释为多轮；无候选的角色不从其他来源补位；重复坐标不占槽位。
 
 ### 主实验（Main Experiment）
 
@@ -44,8 +81,33 @@ python -m backend.cli score --run data/rq1 --gold gold.json --output data/rq1-sc
 | **必要来源召回率（Required Source Recall）** | 路由选中的必查来源数 ÷ 标注的必查来源总数 | 有来源标注的题；检验是否漏选原文来源 |
 | **首轮证据召回率（First-round Evidence Recall@K）** | 首轮检索前 K 个候选覆盖的必要证据比例；K 为候选数上限 | 可回答的检索题；按单轮与多跳分层 |
 
+核心指标与 `coverage.json`字段对应关系：
+
+| 指标 | coverage.json字段 |
+| --- | --- |
+| 路由宏平均 F1 | `routing_macro_f1`，附带 `routing_per_class`和 `routing_confusion_matrix` |
+| 应检未检率 | `missed_retrieval_rate`，附带 `must_retrieve_questions`和 `missed_retrieval_questions` |
+| 必要来源召回率 | `required_source_recall`（仅预测来源的 arms报告；其他 arm为 `null`） |
+| 首轮证据召回率 | `first_round_evidence_recall_at_k`，并附单轮/多跳分层字段 |
+
+辅助诊断字段：`retrieval_trigger_binary_f1`、`retrieval_trigger_f1`、`unnecessary_retrieval_rate`、`macro_evidence_recall`、`retrieved_role_recall`。`rowen_trigger`不报告三分类 `routing_macro_f1`（为 `null`），不虚构 single_hop / multi_hop预测。
+
 其中，首轮证据召回仍沿用当前坐标级判定：对有必要证据组标注的每题计算「命中组数／必要组数」，再作平均；同时保留整题找齐数。没有坐标金标的题不进入证据召回分母。命中组允许多个等价地点，任一地点的坐标被同源片段完整覆盖即视为命中。
+
+## Woniu pilot
+
+已用 `data/rq1/authoring/questions.json`跑通 5题平衡 pilot（direct 1 / single_hop 3 / multi_hop 1），冻结快照包含 Woniu 真实源码、需求与 AT协议文件，代码文件以 `encoding: gbk`纳入。命令：
+
+```text
+python -m backend.cli build-rq1 --source-root data/论文数据集 --authoring data/rq1/authoring/questions.json --output data/rq1/frozen
+python -m backend.cli routing --snapshot-root data/rq1/frozen/snapshot --manifest data/rq1/frozen/manifest.json --questions data/rq1/frozen/questions.json --output data/rq1/runs/pilot-01 --k 5
+python -m backend.cli score --run data/rq1/runs/pilot-01 --gold data/rq1/frozen/gold.json --output data/rq1/scores/pilot-01
+```
+
+pilot 结果仅用于验证流水线连通性，不作为论文正式结论：`fixed_single_round`宏 F1 0.25，`heuristic_routed` 0.619，`adaptive_rag_3way` 1.0（5题过小且关键词规则与标注同源，存在过拟合），`rowen_trigger`三分类指标为 N/A；四臂首轮证据召回均为 0.5–0.625，`adaptive_rag_3way`单轮 0.667、多跳 0.5。
 
 ## 边界
 
-当前关键词规则仍只是可运行基线，不代表已经实现完整的语义路由或混合向量召回。概念题目前只记录直接路径，不在本检索实验中生成答案。首轮排名由各对比臂共享时，不把共享耗时计作多个独立请求延迟。外部基线 Adaptive-RAG、Rowen 以及正式三路由分类实验，需要在统一模型、统一候选预算和统一题集条件下执行，避免把生成模型或检索预算差异混入路由结论。
+当前关键词规则仍只是可运行基线，不代表已经实现完整的语义路由或混合向量召回。概念题目前只记录直接路径，不在本检索实验中生成答案。首轮排名由各对比臂共享时，不把共享耗时计作多个独立请求延迟。正式三路由实验需要在统一模型、统一候选预算和统一题集条件下执行，并弃用 pilot 这类小样本结果；正式数据集应人工扩充到三类标签均有足够样本。
+
+消融实验（去 Wiki上下文、固定来源配额、禁用 direct路径）目前是协议定义，尚未在 `backend/routing.py` 中实现独立 arms；需要时应在现有三个 RQ1 arms之外增加配置式消融，保持 snapshot、questions、K 和 retriever一致。

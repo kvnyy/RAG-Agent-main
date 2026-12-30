@@ -88,7 +88,7 @@ def _validate_question(row: dict, qids: set[str]) -> None:
     if len(set(roles)) != len(roles):
         raise ValueError("Duplicate required roles are not allowed")
     if not isinstance(row["groups"], list):
-        raise ValueError("groups must be a list")
+        raise TypeError("groups must be a list")
     if row["route_gold"] == "direct" and (roles or row["groups"]):
         raise ValueError("direct questions cannot require corpus roles or evidence groups")
     if row["route_gold"] != "direct" and not roles and not row["groups"]:
@@ -116,7 +116,16 @@ def _validate_groups(groups: list, evidence) -> None:
             if not 1 <= loc["start"] <= loc["end"]:
                 raise ValueError("Invalid gold evidence coordinate range")
             candidates = by_source.get((loc["source_id"], loc["unit"]), ())
-            if not candidates or not any(item.start <= loc["start"] <= loc["end"] <= item.end for item in candidates):
+            spans = sorted((item.start, item.end) for item in candidates)
+            cursor = loc["start"]
+            covered = False
+            for start, end in spans:
+                if start <= cursor <= end:
+                    cursor = end + 1
+                if cursor > loc["end"]:
+                    covered = True
+                    break
+            if not covered:
                 raise ValueError(f"Gold coordinate is not covered by frozen corpus: {loc}")
 
 
