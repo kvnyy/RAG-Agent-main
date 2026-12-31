@@ -98,7 +98,7 @@ python -m experiments.cli admission \
   --dataset data/routing/direct-admission/test.jsonl \
   --output runs/run-01 \
   --arms all \
-  --model qwen2.5:7b
+  --model qwen3:4b-instruct
 
 # 评分（输出混淆矩阵、主指标、各 trap_type 的细分指标）
 python -m experiments.cli score-admission \
