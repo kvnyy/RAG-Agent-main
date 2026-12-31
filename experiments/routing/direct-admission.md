@@ -45,7 +45,7 @@ python -m experiments.cli admission \
   --dataset data/routing/direct-admission/test.jsonl \
   --output data/routing/direct-admission/run-01 \
   --arms all \
-  --model qwen2.5:7b
+  --model qwen3:4b-instruct
 
 python -m experiments.cli score-admission \
   --run data/routing/direct-admission/run-01 \
@@ -54,6 +54,33 @@ python -m experiments.cli score-admission \
 ```
 
 只运行 `--arms always_retrieve` 时可省略 `--model`。输出目录必须是一个尚不存在的新目录。
+
+## 模型选型
+
+本层任务是保守的三分类准入判断，不需要长文本生成或复杂链式推理。模型需要稳定遵循中文分类提示词，并可靠地产生 JSON Schema 约束的 `DEPENDENT`、`UNCERTAIN`、`INDEPENDENT` 结果。因此优先选择本地可运行的 instruct 模型，而不是默认开启较长思考过程的 reasoning/thinking 模型。
+
+建议实验矩阵：
+
+| 角色 | 推荐模型 | 用途 |
+| --- | --- | --- |
+| 主模型 | `qwen3:4b-instruct` | 中文指令遵循、运行成本和显存占用较均衡，作为当前默认候选 |
+| 能力上限 | `qwen3:8b` 或同系列 8B instruct 变体 | 检查更大模型是否进一步降低应检未检率 |
+| 跨家族基线 | `gemma3:4b` | 检查结论是否只对 Qwen 模型家族成立 |
+| 开发期快速试验 | `qwen3:4b` | 已可本地运行，可用于调试流程，但默认 thinking 行为可能带来不必要延迟，不作为首选正式模型 |
+
+模型选型不能只依据通用 benchmark。对本实验应在开发集上直接比较**应检未检率**、**通用题放行率**、结构化输出失败率和平均延迟；其中应检未检率优先级最高。测试集只在模型、提示词和规则冻结后用于最终报告，避免按测试结果反复换模型。
+
+若主模型已安装，可按如下方式运行：
+
+```bash
+python -m experiments.cli admission \
+  --dataset data/routing/direct-admission/test.jsonl \
+  --output data/routing/direct-admission/run-01 \
+  --arms all \
+  --model qwen3:4b-instruct
+```
+
+实际模型名必须与 `ollama list` 中的本地 tag 完全一致。正式实验应记录 `config.json` 中的模型名、digest、Ollama 版本和推理参数，以保证不同运行之间可追溯。
 
 ## 指标与分母
 

@@ -49,6 +49,23 @@ python -m experiments.cli score-admission \
 
 Only `always_retrieve` can run without `--model`. Model-based arms use a locally installed Ollama model; no remote model is used. With `--arms all`, the two model arms share one classification per question. A vetoed row in the hybrid arm has no grade and makes no classification call of its own.
 
+## Model selection
+
+This layer is a conservative three-way classifier rather than a long-form generation task. Prefer instruction-tuned local models that follow the Chinese gate prompt and structured-output schema reliably; reasoning/thinking variants that emit long hidden or visible deliberation are not inherently advantageous here and can add latency.
+
+Recommended experiment matrix:
+
+| Role | Model | Purpose |
+| --- | --- | --- |
+| Primary | `qwen3:4b-instruct` | Balanced Chinese instruction following, latency, and local GPU footprint |
+| Capability upper bound | `qwen3:8b` or an equivalent 8B instruct variant | Test whether additional capacity reduces missed retrievals |
+| Cross-family baseline | `gemma3:4b` | Check whether conclusions generalize beyond the Qwen family |
+| Development smoke test | `qwen3:4b` | Useful for local pipeline checks, but its default thinking behavior may add unnecessary latency |
+
+Choose the final model on the development split using missed retrieval rate, generic pass rate, structured-output failure rate, and mean latency. Missed retrieval rate has priority because false direct admission is the safety-critical error for this gate. Freeze the model, prompt, and veto rules before evaluating the test split.
+
+The exact `--model` value must match a locally installed `ollama list` tag. Each run already records the model name, digest, Ollama version, and inference options in `config.json`, which should be retained with reported results.
+
 ## Metrics
 
 Primary metrics:
