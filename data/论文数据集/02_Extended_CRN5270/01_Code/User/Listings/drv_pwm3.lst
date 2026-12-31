@@ -1,0 +1,164 @@
+C51 COMPILER V9.54   DRV_PWM3                                                              03/18/2024 11:58:58 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_PWM3
+OBJECT MODULE PLACED IN .\Objects\drv_pwm3.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_pwm3.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Librar
+                    -ies\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librari
+                    -es\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_pwm3.lst) TABS(2) OBJECT(.\Objects\drv_pwm3.obj)
+
+line level    source
+
+   1          /**************************************************************************
+   2          Copyright : Chipsun CO.,Ltd 2020
+   3          File name : drv_pwm3.c
+   4          Author    : 黄小岩
+   5          Version   : V0.1
+   6          Created Date  ：2021/02/03
+   7          Function  : PWM2初始化
+   8          Description : 预置2.7KHz频率.
+   9          ***************************************************************************/
+  10          /*-------------------------------------------------------------------------/
+  11          Version Record:
+  12          Update List:  V0.0 2020/11/06 (黄小岩)
+  13          1.初始模板版本创建.
+  14          
+  15          Update List:  V0.1 2021/02/03 (黄小岩)
+  16          1.硬件改板,由SN改为BYD.
+  17          **------------------------------------------------------------------------*/
+  18          
+  19          /*include---------------------------------------------------*/
+  20          #include "..\MCU_DRV\inc\drv_pwm3.h"
+  21          #include "MCU_Init.h"
+  22          /*----------------------------------------------------------*/
+  23          
+  24          /*define----------------------------------------------------*/
+  25          
+  26          
+  27          /*Private Variable------------------------------------------*/
+  28          static xdata uint16_t s_PWM3_HighLevel_Set = 0x0000;    //pwm0.高电平控制寄存器.设置值
+  29          static xdata uint16_t s_PWM3_LowLevel_Set = 0x0000;     //pwm0.低电平控制寄存器.设置值
+  30          
+  31          /*Function declare------------------------------------------*/
+  32          
+  33          /*Function--------------------------------------------------*/
+  34          /*----------Start of program code----------*/
+  35          
+  36          //==============================================================================//
+  37          /*
+  38          *@Function  : PWM3_Init
+  39          *@Description : PWM3初始化,包括对应的IO口初始化
+  40          *@param in  : none
+  41          *@param   : none
+  42          *@return  : none
+  43          */
+  44          //==============================================================================//
+  45          //#pragma message "编译，void PWM1_Init(void)函数"
+  46          void PWM3_Init(void)
+  47          {
+  48   1        /*------PWM3.set------*/
+  49   1        BUS2_REG_SET(0x33,0x80);    //选择.PWM3
+  50   1        TRISA &= ~0x01;  //设置为IO输出
+  51   1      
+  52   1        /*------PWM1B.set------*/
+  53   1      //  BUS2_REG_SET(PWM_IO_SEL,(0x38 & (0x02<<3)));  //选择.PWM1B
+C51 COMPILER V9.54   DRV_PWM3                                                              03/18/2024 11:58:58 PAGE 2   
+
+  54   1      //  TRISB &= ~0x80;         //PB7.PWM1B GPIO.out
+  55   1      
+  56   1        /*------PWM1C.set------*/
+  57   1      //  BUS2_REG_SET(PWM_IO_SEL,(0x38 & (0x02<<3)));  //选择.PWM1C
+  58   1      //  TRISC &= ~0x08;         //PC3.PWM1C GPIO.out
+  59   1      
+  60   1        PWM3_Set(PWM3_FREQ_SET,50);       //1K,0%
+  61   1        REG_ADDR = 0;
+  62   1      }
+  63          //------------------------------------------------------------------------------//
+  64          /*
+  65          *@Function  : PWM1_Set
+  66          *@Description : PWM1参数设置
+  67          *@param in  : pwm_fre,pwm_ratio
+  68          *@param   : [pwm_fre]:频率(Hz);[pwm_ratio]-占空比(%):(0-100)
+  69          *@param   : [pwm_fre,pwm_duty]-[4000-110]-[4K,100%];[pwm_fre,pwm_duty]-[2000-50]-[2K,50%]
+  70          *@return  : none
+  71          */
+  72          //------------------------------------------------------------------------------//
+  73          void PWM3_Set(uint32_t pwm_fre,uint8_t pwm_ratio)
+  74          {
+  75   1        uint16_t xdata pwm_h = 0x00;
+  76   1        uint16_t xdata pwm_l = 0x00;
+  77   1        uint32_t xdata pwm_h_l = ((SYS_CLK_FRE*1000000*1.0) / (pwm_fre*1.0));
+  78   1      
+  79   1        if (pwm_ratio > 100)
+  80   1        {
+  81   2          pwm_h = (uint16_t)pwm_h_l;
+  82   2          pwm_l = 0;
+  83   2        }
+  84   1        else
+  85   1        {
+  86   2          pwm_h = (uint16_t)((pwm_h_l * pwm_ratio) / 100);  //(ratio)%
+  87   2          pwm_l = pwm_h_l - (uint32_t)pwm_h;
+  88   2        }
+  89   1        
+  90   1        PWM3_L_L = 0;
+  91   1        PWM3_L_H = 0;
+  92   1        PWM3_H_L = 0;
+  93   1        PWM3_H_H = 0;
+  94   1        s_PWM3_LowLevel_Set = pwm_l;   //保存.PWM.低电平.设置值
+  95   1        s_PWM3_HighLevel_Set = pwm_h;  //pwm0.低电平控制寄存器.设置值 
+  96   1      }
+  97          
+  98          //==============================================================================//
+  99          /*
+ 100          *@Function  : PWM3_On
+ 101          *@Description : PWM3打开
+ 102          *@param in  : none
+ 103          *@param   : none
+ 104          *@return  : none
+ 105          */
+ 106          //==============================================================================//
+ 107          void PWM3_On(void)
+ 108          {
+ 109   1        PWM3_L_L = (uint8_t)(s_PWM3_LowLevel_Set);
+ 110   1        PWM3_L_H = (uint8_t)(s_PWM3_LowLevel_Set >> 8);
+ 111   1        PWM3_H_L = (uint8_t)(s_PWM3_HighLevel_Set);
+ 112   1        PWM3_H_H = (uint8_t)(s_PWM3_HighLevel_Set >> 8);  
+ 113   1      }
+ 114          
+ 115          //==============================================================================//
+C51 COMPILER V9.54   DRV_PWM3                                                              03/18/2024 11:58:58 PAGE 3   
+
+ 116          /*
+ 117          *@Function  : PWM3_Off
+ 118          *@Description : PWM3关闭
+ 119          *@param in  : none
+ 120          *@param   : none
+ 121          *@return  : none
+ 122          */
+ 123          //==============================================================================//
+ 124          void PWM3_Off(void)
+ 125          {
+ 126   1        PWM3_L_L = 0;
+ 127   1        PWM3_L_H = 0;
+ 128   1        PWM3_H_L = 0;
+ 129   1        PWM3_H_H = 0; 
+ 130   1      }
+ 131          /*----------End of program code----------*/
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    238    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      4       8
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----       5
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

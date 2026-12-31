@@ -1,0 +1,485 @@
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_FILTER_DEAL
+OBJECT MODULE PLACED IN .\Objects\app_filter_deal.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_filter_deal.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(.
+                    -.\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..
+                    -\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_filter_deal.lst) TABS(2) OBJECT(.\Objects\app_filter_deal
+                    -.obj)
+
+line level    source
+
+   1          //********************************************************************************************************
+             -*********  
+   2          //Copyright: chipsun 2020
+   3          //File name: filter_cal.c
+   4          //brief RO机滤芯寿命计算3级
+   5          //Author: 
+   6          //Version: V00
+   7          //Description:滤芯寿命计算
+   8          
+   9          //Others:
+  10          //Log:20201117 初版
+  11          //********************************************************************************************************
+             -*********  
+  12          #include "..\USER_APP\inc\app_filter_deal.h"
+  13          #include "..\USER_APP\inc\app_work_Statues.h"
+  14          #include "..\USER_HALL\inc\api_uart_protocol.h"
+  15          #include "..\USER_APP\inc\app_key_deal.h"
+  16          #include "..\USER_APP\inc\app_wifi_app.h"
+  17          #include "..\USER_HALL\inc\api_pwmbuzz_drv.h"
+  18          //********************************************************************************************************
+             -*********  
+  19          /*滤芯寿命时基*/
+  20          
+  21          //********************************************************************************************************
+             -*********  
+  22          xdata CS_TwoByte_Type g_dis_spec = {0x0000}; //显示板的规格型号
+  23          xdata uint8_t g_dis_softver = 0; //显示板的软件版本号
+  24          
+  25          xdata Filter_t g_F1 = {0,0,0,0,0};    //滤芯CF
+  26          xdata Filter_t g_F2 = {0,0,0,0,0};    //滤芯RO
+  27          //xdata Filter_t g_F3 = {0,0,0,0,0};  //滤芯CB
+  28          
+  29          xdata uint32_t g_F1_FlowAcc = 0;
+  30          xdata uint32_t g_F2_FlowAcc = 0;
+  31          //xdata uint32_t g_F3_FlowAcc = 0;
+  32          
+  33          xdata uint8_t g_F1_Percent = 100;        //滤芯1剩余寿命百分比
+  34          xdata uint8_t g_F2_Percent = 100;        //滤芯2剩余寿命百分比
+  35          
+  36          xdata uint16_t g_Flife_L = 0;          //生活水脉冲
+  37          /*Private Variable------------------------------*/
+  38          static xdata uint8_t s_F1TimeCnt_24h = 0; //滤芯1 24小时存储
+  39          static xdata uint8_t s_F2TimeCnt_24h = 0; //滤芯2 24小时存储
+  40          //static xdata uint8_t s_F3TimeCnt_24h = 0; //滤芯3 24小时存储
+  41          
+  42          static xdata uint8_t s_filcal_8u_buf1 = 0;  //计算8bit的字节缓存
+  43          static xdata uint32_t s_filcal_32u_buf1 = 0; //计算用32字节的缓存
+  44          
+  45          static xdata uint8_t s_cfpur_L = 0;      //
+  46          static xdata uint8_t s_cflife_L = 0;     //
+  47          //********************************************************************************************************
+             -*********  
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 2   
+
+  48          /*location function--------------------------------------*/
+  49          void Filter_TimerCal(void);
+  50          void Filter_FlowCal(void);
+  51          void FilterReset(void);
+  52          void FilterState_Cal(uint16_t d_Timer,uint16_t d_Flow,uint16_t c_TimerSet,uint16_t c_FlowSet,uint8_t *d_St
+             -ate);
+  53          void Filter1Percent_Cal(void);
+  54          void Filter2Percent_Cal(void);
+  55          /**5ms
+  56          *@ Description:滤芯寿命计算
+  57          * @param req - none
+  58          * @param ind - none
+  59          * @return none
+  60          */
+  61          void filterCal_mainloop(void)
+  62          {
+  63   1        Filter_TimerCal();
+  64   1        Filter_FlowCal();
+  65   1        FilterState_Cal(g_F1.time_h,g_F1.flow,C_F1TOTALLIFE_HOUR,C_F1TOTALLIFE_L,&g_F1.state);
+  66   1        FilterState_Cal(g_F2.time_h,g_F2.flow,C_F2TOTALLIFE_HOUR,C_F2TOTALLIFE_L,&g_F2.state);
+  67   1        Filter1Percent_Cal();
+  68   1        Filter2Percent_Cal(); 
+  69   1        FilterReset();
+  70   1      }
+  71          
+  72          //********************************************************************************************************
+             -*********  
+  73          //*@ Description:滤芯复位的函数
+  74          //* @param req - none
+  75          //* @param ind - none
+  76          //* @return none
+  77          //********************************************************************************************************
+             -*********  
+  78          void FilterReset(void)
+  79          {
+  80   1        if(g_RstFilter_cmd == C_RST_ALL_FILTER)
+  81   1        {
+  82   2          /*恢复出厂设置*/
+  83   2          g_F1.sec = 0;
+  84   2          g_F1.Liter = 0;
+  85   2          g_F1.flow = 0;
+  86   2          g_F1_FlowAcc = 0;
+  87   2          g_F1.time_h = 0;
+  88   2          g_F1.state = C_FilterState_0;
+  89   2          
+  90   2          g_F2.Liter = 0;
+  91   2          g_F2.flow = 0;
+  92   2          g_F2_FlowAcc = 0;
+  93   2          g_F2.sec = 0;
+  94   2          g_F2.time_h = 0;
+  95   2          g_F2.state = C_FilterState_0;
+  96   2          
+  97   2          g_KeyType &= ~SHIELDPROTECT_OK;   // 解除.屏蔽泵超时保护
+  98   2          g_KeyType &= ~SHIELDFREQONOFF_OK; // 解除.屏蔽泵频繁启停保护
+  99   2          g_KeyType &= ~SKIPWASH_OK;       //跳过冲洗OK
+ 100   2          g_KeyType &= ~SHIELDHOLYCLR_OK; // 解除.屏蔽回流冲洗  
+ 101   2          g_KeyType &= ~SHIELDNOUSERCLR_OK; // 解除.屏蔽简易鲜活水      
+ 102   2          g_Force_ClrTimer = C_WorkForceCLrT_1min;  //强制冲洗 1分钟  记忆旗标    
+ 103   2          g_FClrWarnTimer = C_WorkWarnClrT_30min;   //膜后冲洗 记忆剩余冲洗时间 
+ 104   2          g_RstFilter_cmd = 0x00;
+ 105   2          /*上报WiFi首次冲洗标志位*/    
+ 106   2          g_WIFIFLASH_f.bits.b_flash_first = 1;     
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 3   
+
+ 107   2        }
+ 108   1        
+ 109   1        if(g_RstFilter_cmd & C_RST_CF_FILTER)
+ 110   1        {
+ 111   2          /*复位CF滤芯*/
+ 112   2          g_F1.Liter = 0;
+ 113   2          g_F1.flow = 0;
+ 114   2          g_F1_FlowAcc = 0;
+ 115   2          g_F1.sec = 0;
+ 116   2          g_F1.time_h = 0;
+ 117   2          g_F1.state = C_FilterState_0;
+ 118   2          
+ 119   2          g_Force_ClrTimer = C_WorkForceCLrT_1min;      //强制冲洗 1分钟  记忆旗标
+ 120   2          if (g_FClrWarnTimer < C_WorkWarnClrT_15min)
+ 121   2          {//
+ 122   3            g_FClrWarnTimer = C_WorkWarnClrT_15min;       //膜后冲洗15min     
+ 123   3          }
+ 124   2      //    g_KeyType &= ~CF_RESER_OK;
+ 125   2          g_WIFIFLASH_f.bits.b_flash_pccclr = 1;
+ 126   2          g_WIFIAPP_f.bits.b_WifiF1RST_U = 1;           //
+ 127   2          BuzzConfig_fun(10,1,1);   
+ 128   2          g_RstFilter_cmd &= ~C_RST_CF_FILTER;    
+ 129   2        }
+ 130   1        
+ 131   1        if(g_RstFilter_cmd & C_RST_RO_FILTER)
+ 132   1        {
+ 133   2          g_F2.Liter = 0;
+ 134   2          g_F2.flow = 0;
+ 135   2          g_F2_FlowAcc = 0;
+ 136   2          g_F2.sec = 0;
+ 137   2          g_F2.time_h = 0;
+ 138   2          g_F2.state = C_FilterState_0;
+ 139   2      
+ 140   2          g_Force_ClrTimer = C_WorkForceCLrT_1min;      //强制冲洗 1分钟  记忆旗标    
+ 141   2          g_FClrWarnTimer = C_WorkWarnClrT_30min;         //膜后冲洗
+ 142   2          g_WIFIFLASH_f.bits.b_flash_roclr = 1;
+ 143   2          g_WIFIAPP_f.bits.b_WifiF2RST_U = 1;             // 
+ 144   2          BuzzConfig_fun(10,1,1);     
+ 145   2          g_RstFilter_cmd &= ~C_RST_RO_FILTER;    
+ 146   2        }
+ 147   1      }
+ 148          
+ 149          /**5ms
+ 150          *@ Description:滤芯时间寿命计算
+ 151          * @param req - none
+ 152          * @param ind - none
+ 153          * @return none
+ 154          */
+ 155          void Filter_TimerCal(void)
+ 156          {
+ 157   1      // 滤芯1寿命时间 累计
+ 158   1        if((g_FilterAcc_CMD & C_Disp_AccT) != C_Disp_AccT)
+ 159   1        {
+ 160   2          if (g_F1.sec >= C_FILTER_1H_HOUR)
+ 161   2          {
+ 162   3            g_F1.sec = 0;
+ 163   3            s_F1TimeCnt_24h++;
+ 164   3            if (s_F1TimeCnt_24h >= 24)
+ 165   3            {
+ 166   4              s_F1TimeCnt_24h = 0;
+ 167   4              g_F1.time_h += 24;
+ 168   4              if (g_F1.time_h >= C_FILTER_MAX_NUM)
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 4   
+
+ 169   4              {
+ 170   5                g_F1.time_h = C_FILTER_MAX_NUM;
+ 171   5              }       
+ 172   4            }
+ 173   3          }
+ 174   2          
+ 175   2        // 滤芯2寿命时间 累计
+ 176   2          if (g_F2.sec >= C_FILTER_1H_HOUR)
+ 177   2          {
+ 178   3            g_F2.sec = 0;
+ 179   3            s_F2TimeCnt_24h++;
+ 180   3            if (s_F2TimeCnt_24h >= 24)
+ 181   3            {
+ 182   4              s_F2TimeCnt_24h = 0;
+ 183   4              g_F2.time_h += 24;
+ 184   4              if (g_F2.time_h >= C_FILTER_MAX_NUM)
+ 185   4              {
+ 186   5                g_F2.time_h = C_FILTER_MAX_NUM;
+ 187   5              }       
+ 188   4            }       
+ 189   3          }
+ 190   2        }
+ 191   1        else
+ 192   1        {
+ 193   2          if (g_F1.sec >= 1)
+ 194   2          {
+ 195   3            g_F1.sec = 0;
+ 196   3            g_F1.time_h += 24;
+ 197   3            if (g_F1.time_h >= C_FILTER_MAX_NUM)
+ 198   3            {
+ 199   4              g_F1.time_h = C_FILTER_MAX_NUM;
+ 200   4            }
+ 201   3          }
+ 202   2          
+ 203   2          // 滤芯2寿命时间 累计
+ 204   2          if (g_F2.sec >= 1)
+ 205   2          {
+ 206   3            g_F2.sec = 0;
+ 207   3            g_F2.time_h += 24;
+ 208   3            if (g_F2.time_h >= C_FILTER_MAX_NUM)
+ 209   3            {
+ 210   4              g_F2.time_h = C_FILTER_MAX_NUM;
+ 211   4            }
+ 212   3          }
+ 213   2        }
+ 214   1      }
+ 215          /**5ms
+ 216          *@ Description:滤芯流量寿命计算
+ 217          * @param req - none
+ 218          * @param ind - none
+ 219          * @return none
+ 220          */
+ 221          void Filter_FlowCal(void)
+ 222          {
+ 223   1        //滤芯1流量累积
+ 224   1      //  if ((g_FilterAcc_CMD & C_Disp_AccF) == C_Disp_AccF){
+ 225   1          /*流量加速1000倍*/
+ 226   1      //    if (g_F1.Liter >= 1){
+ 227   1      //      g_F1.Liter = 0;
+ 228   1      //      if (g_F1_FlowAcc <= C_FILTER_10MAX_NUM){
+ 229   1      //        g_F1_FlowAcc += C_F1_ACC_Flow_10L;
+ 230   1      //      }
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 5   
+
+ 231   1      //      g_F1.flow = (uint16_t)(g_F1_FlowAcc/10);
+ 232   1      //    }
+ 233   1          
+ 234   1      //    if (g_F2.Liter >= 1){
+ 235   1      //      g_F2.Liter = 0;
+ 236   1      //      if (g_F2_FlowAcc <= C_FILTER_10MAX_NUM){
+ 237   1      //        g_F2_FlowAcc += C_F2_ACC_Flow_10L;
+ 238   1      //      }
+ 239   1      //      g_F2.flow = (uint16_t)(g_F2_FlowAcc/10);
+ 240   1      //    }       
+ 241   1      //  }
+ 242   1      //  else {
+ 243   1          /*滤芯1流量累积*/
+ 244   1      //    if (g_F1.Liter >= C_CLEANWAT_PULSE_10L){
+ 245   1      //     g_F1.Liter = 0;
+ 246   1      //     g_F1.flow += 10;     
+ 247   1      //    }
+ 248   1          if (g_F1.Liter >= C_CLEANWAT_PULSE)
+ 249   1          {
+ 250   2            g_F1.Liter = 0;
+ 251   2            s_cfpur_L++;
+ 252   2          }   
+ 253   1          if (g_Flife_L >= C_FLOW_PLUSE)
+ 254   1          {
+ 255   2            g_Flife_L = 0;
+ 256   2            s_cflife_L++;
+ 257   2          }
+ 258   1          if ((s_cfpur_L + s_cflife_L) >= 10)
+ 259   1          {
+ 260   2            s_cfpur_L = 0;
+ 261   2            s_cflife_L = 0;
+ 262   2            g_F1.flow += 10;      
+ 263   2          }
+ 264   1          //滤芯2流量累积
+ 265   1          if (g_F2.Liter >= C_FLOW_PLUSE_10L){
+ 266   2           g_F2.Liter = 0;
+ 267   2           g_F2.flow += 10;
+ 268   2          }     
+ 269   1      //  } 
+ 270   1        /*数值限制*/
+ 271   1        if (g_F1.flow >= C_FILTER_MAX_NUM){
+ 272   2          g_F1.flow = C_FILTER_MAX_NUM;
+ 273   2         }
+ 274   1        if (g_F2.flow >= C_FILTER_MAX_NUM){
+ 275   2          g_F2.flow = C_FILTER_MAX_NUM;
+ 276   2         }  
+ 277   1      }
+ 278          
+ 279          //********************************************************************************************************
+             -*********  
+ 280          //*@ Description:计算滤芯寿命状态 5MS
+ 281          //* @param req - none
+ 282          //* @param ind - none
+ 283          //* @return none
+ 284          //********************************************************************************************************
+             -*********  
+ 285          void FilterState_Cal(uint16_t d_Timer,uint16_t d_Flow,uint16_t c_TimerSet,uint16_t c_FlowSet,uint8_t *d_St
+             -ate)
+ 286          {
+ 287   1        xdata uint8_t d_state_Temp = 0;
+ 288   1        /*滤芯寿命时间计算*/
+ 289   1        if(d_Timer >= c_TimerSet)
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 6   
+
+ 290   1        {
+ 291   2          d_state_Temp = C_FilterState_2;
+ 292   2        }
+ 293   1        else if(d_Timer >= (c_TimerSet - C_FILTER_TIMEMIN))
+ 294   1        {
+ 295   2          d_state_Temp = C_FilterState_1;
+ 296   2        }
+ 297   1        else 
+ 298   1        {
+ 299   2          d_state_Temp = C_FilterState_0;
+ 300   2        }
+ 301   1        *d_State = d_state_Temp;
+ 302   1        
+ 303   1        /*滤芯寿命流量计算*/
+ 304   1        if(d_Flow >= c_FlowSet)
+ 305   1        {
+ 306   2          d_state_Temp = C_FilterState_2;
+ 307   2        }
+ 308   1        else if(d_Flow >= (c_FlowSet - C_FILTER_FLOWMIN))
+ 309   1        {
+ 310   2          d_state_Temp = C_FilterState_1;
+ 311   2        }
+ 312   1        else 
+ 313   1        {
+ 314   2          d_state_Temp = C_FilterState_0;
+ 315   2        }
+ 316   1        
+ 317   1        if(d_state_Temp > *d_State)
+ 318   1        {
+ 319   2          *d_State = d_state_Temp;
+ 320   2        }
+ 321   1      }
+ 322          
+ 323          /**
+ 324          *@ Description:滤芯1寿命百分比计算
+ 325          * @param req - none
+ 326          * @param ind - none
+ 327          * @return none
+ 328          */
+ 329          void Filter1Percent_Cal(void)
+ 330          {
+ 331   1        xdata uint8_t time1_percent_buf = 0;
+ 332   1        xdata uint8_t flow1_percent_buf = 0;  
+ 333   1        /*滤芯时间剩余百分比计数*/
+ 334   1        if (g_F1.time_h >= C_F1TOTALLIFE_HOUR)
+ 335   1        {
+ 336   2          time1_percent_buf = 0;
+ 337   2        }
+ 338   1        else
+ 339   1        {
+ 340   2          s_filcal_32u_buf1 = C_F1TOTALLIFE_HOUR - g_F1.time_h;
+ 341   2          s_filcal_32u_buf1 = s_filcal_32u_buf1*100;
+ 342   2          time1_percent_buf = (uint8_t)(s_filcal_32u_buf1 / C_F1TOTALLIFE_HOUR);
+ 343   2          if (s_filcal_32u_buf1 % C_F1TOTALLIFE_HOUR)
+ 344   2          {//除不尽的百分比加1
+ 345   3            time1_percent_buf += 1;
+ 346   3          }
+ 347   2        }
+ 348   1        /*滤芯流量剩余百分比计数*/
+ 349   1        if (g_F1.flow > C_F1TOTALLIFE_L)
+ 350   1        {
+ 351   2          flow1_percent_buf = 0;
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 7   
+
+ 352   2        }
+ 353   1        else
+ 354   1        {
+ 355   2          s_filcal_32u_buf1 = C_F1TOTALLIFE_L - g_F1.flow;
+ 356   2          s_filcal_32u_buf1 = s_filcal_32u_buf1 * 100;
+ 357   2          flow1_percent_buf = (uint8_t)(s_filcal_32u_buf1/C_F1TOTALLIFE_L);
+ 358   2          if (s_filcal_32u_buf1 % C_F1TOTALLIFE_L)
+ 359   2          {//除不尽的百分比加1
+ 360   3            flow1_percent_buf += 1;
+ 361   3          }   
+ 362   2        }
+ 363   1        if (time1_percent_buf < flow1_percent_buf)
+ 364   1        {//流量寿命剩余比较少
+ 365   2          s_filcal_8u_buf1 = time1_percent_buf;
+ 366   2        }
+ 367   1        else
+ 368   1        {//流量寿命剩余比较少
+ 369   2          s_filcal_8u_buf1 = flow1_percent_buf;
+ 370   2        }
+ 371   1        if (s_filcal_8u_buf1 != g_F1_Percent)
+ 372   1        {//百分比有变化
+ 373   2          g_F1_Percent = s_filcal_8u_buf1;
+ 374   2        }
+ 375   1      }
+ 376          
+ 377          /**
+ 378          *@ Description:滤芯2寿命百分比计算
+ 379          * @param req - none
+ 380          * @param ind - none
+ 381          * @return none
+ 382          */
+ 383          void Filter2Percent_Cal(void)
+ 384          {
+ 385   1        xdata uint8_t time2_percent_buf = 0;
+ 386   1        xdata uint8_t flow2_percent_buf = 0;  
+ 387   1        /*滤芯时间剩余百分比计数*/
+ 388   1        if (g_F2.time_h >= C_F2TOTALLIFE_HOUR)
+ 389   1        {
+ 390   2          time2_percent_buf = 0;
+ 391   2        }
+ 392   1        else
+ 393   1        {
+ 394   2          s_filcal_32u_buf1 = C_F2TOTALLIFE_HOUR - g_F2.time_h;
+ 395   2          s_filcal_32u_buf1 = s_filcal_32u_buf1*100;
+ 396   2          time2_percent_buf = (uint8_t)(s_filcal_32u_buf1 / C_F2TOTALLIFE_HOUR);
+ 397   2          if (s_filcal_32u_buf1 % C_F2TOTALLIFE_HOUR)
+ 398   2          {//除不尽的百分比加1
+ 399   3            time2_percent_buf += 1;
+ 400   3          }
+ 401   2        }
+ 402   1        /*滤芯流量剩余百分比计数*/
+ 403   1        if (g_F2.flow > C_F2TOTALLIFE_L)
+ 404   1        {
+ 405   2          flow2_percent_buf = 0;
+ 406   2        }
+ 407   1        else
+ 408   1        {
+ 409   2          s_filcal_32u_buf1 = C_F2TOTALLIFE_L - g_F2.flow;
+ 410   2          s_filcal_32u_buf1 = s_filcal_32u_buf1 * 100;
+ 411   2          flow2_percent_buf = (uint8_t)(s_filcal_32u_buf1/C_F2TOTALLIFE_L);
+ 412   2          if (s_filcal_32u_buf1 % C_F2TOTALLIFE_L)
+ 413   2          {//除不尽的百分比加1
+C51 COMPILER V9.54   APP_FILTER_DEAL                                                       08/01/2024 11:26:07 PAGE 8   
+
+ 414   3            flow2_percent_buf += 1;
+ 415   3          }   
+ 416   2        }
+ 417   1        if (time2_percent_buf < flow2_percent_buf)
+ 418   1        {//流量寿命剩余比较少
+ 419   2          s_filcal_8u_buf1 = time2_percent_buf;
+ 420   2        }
+ 421   1        else
+ 422   1        {//流量寿命剩余比较少
+ 423   2          s_filcal_8u_buf1 = flow2_percent_buf;
+ 424   2        }
+ 425   1        if (s_filcal_8u_buf1 != g_F2_Percent)
+ 426   1        {//百分比有变化
+ 427   2          g_F2_Percent = s_filcal_8u_buf1;
+ 428   2        } 
+ 429   1      }
+ 430          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1716    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     42       5
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----      11
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

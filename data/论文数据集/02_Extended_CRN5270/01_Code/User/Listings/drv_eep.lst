@@ -1,0 +1,222 @@
+C51 COMPILER V9.54   DRV_EEP                                                               08/01/2024 11:26:15 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_EEP
+OBJECT MODULE PLACED IN .\Objects\drv_eep.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_eep.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Librari
+                    -es\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librarie
+                    -s\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_eep.lst) TABS(2) OBJECT(.\Objects\drv_eep.obj)
+
+line level    source
+
+   1          /**************************************************************************
+   2          Copyright : Chipsun CO.,Ltd 2021
+   3          File name : drv_eep.c
+   4          Author    : 黄小岩
+   5          Version   : V0.0
+   6          Created Date  ：2021/02/25
+   7          Function  : EEPROM存储的配置
+   8          Description : none
+   9          ***************************************************************************/
+  10          /*-------------------------------------------------------------------------/
+  11          Version Record:
+  12          Update List:  V0.0 2021/02/25 (黄小岩)
+  13          1.初始模板版本创建.
+  14          **------------------------------------------------------------------------*/
+  15          
+  16          /*include---------------------------------------------------*/
+  17          #include "..\MCU_DRV\inc\drv_eep.h"
+  18          #include <intrins.h>    // for _nop_
+  19          /*----------------------------------------------------------*/
+  20          
+  21          /*define----------------------------------------------------*/
+  22          
+  23          
+  24          /*Private Variable------------------------------------------*/
+  25          uint16_t Rom_Code_Offset = 0; //CODE 区域的地址偏移量
+  26          
+  27          /*Function declare------------------------------------------*/
+  28          void Eeprom_Init(void);     //Eeprom擦写时间初始化
+  29          void Eeprom_Erase_Page(void);   //Eeprom页擦除
+  30          bit Eeprom_Write_Byte_Check(uint8_t page,uint16_t addr,uint8_t write_byte); //Eeprom写入1byte数据并做校验
+  31          void Eeprom_Write_Byte(uint16_t sAddr,uint8_t sData);     //Eeprom写1byte数据
+  32          uint8_t Eeprom_Read_Byte(uint8_t page,uint16_t Byte_N);     //Eeprom读数据
+  33          uint16_t Read_ROM_Offset(void);   //读取CODE偏移地址
+  34          
+  35          /*Function--------------------------------------------------*/
+  36          /*----------Start of program code----------*/
+  37          
+  38          //==============================================================================//
+  39          /*
+  40          *@Function  : Eeprom_Init
+  41          *@Description : Eeprom擦写时间初始化
+  42          *@param in  : none
+  43          *@param   : none
+  44          *@return  : none
+  45          */
+  46          //==============================================================================//
+  47          void Eeprom_Init(void)
+  48          {
+  49   1        EEP_SEL(0);     //EEP选择:0-main block最后1K,1-NVR
+  50   1        EEPROM_ERASE_TIMER_SET(4);  //EEP_SELECT=0时，擦除时间选择(0~9):1ms~10ms(步进1ms)+0.13ms,>9:9.13ms，EEP_SE
+             -LECT=1时，擦除时间选择(0~9):0.5ms~5ms(步进1ms)+0.0652ms,>9:4.5652ms，推荐5ms
+  51   1        EEPROM_WRITE_TIMER_SET(); //字节写时间选择(23.5)us
+  52   1        Rom_Code_Offset = Read_ROM_Offset();  //读取rom Code偏移地址
+C51 COMPILER V9.54   DRV_EEP                                                               08/01/2024 11:26:15 PAGE 2   
+
+  53   1      }
+  54          //==============================================================================//
+  55          /*
+  56          *@Function  : Read_ROM_Offset
+  57          *@Description : 读取CODE偏移地址
+  58          *@param in  : none
+  59          *@param   : none
+  60          *@return  : [rom_offset]:返回CODE偏移地址
+  61                CFG_BOOT_SEL = 0时,返回0x800;
+  62                CFG_BOOT_SEL = 1时,返回0x1000;
+  63                CFG_BOOT_SEL = 2时,返回0x2000;
+  64                CFG_BOOT_SEL = 3时,返回0x0000;
+  65          */
+  66          //==============================================================================//
+  67          uint16_t Read_ROM_Offset(void)
+  68          {
+  69   1        uint16_t rom_offset = 0;
+  70   1        
+  71   1        EA = 0;
+  72   1        REG_ADDR = 0x6C;
+  73   1        rom_offset = (((uint16_t)REG_DATA) << 8);
+  74   1        REG_ADDR = 0x6B;
+  75   1        rom_offset |= REG_DATA;
+  76   1        EA = 1;
+  77   1        
+  78   1        return rom_offset;
+  79   1      }
+  80          //==============================================================================//
+  81          /*
+  82          *@Function  : Eeprom_Erase_Page
+  83          *@Description : Eeprom页擦除
+  84          *@param in  : none
+  85          *@param   : none
+  86          *@return  : none
+  87          */
+  88          //==============================================================================//
+  89          void Eeprom_Erase_Page(void)
+  90          {
+  91   1        EA = 0;       //关总中断
+  92   1      
+  93   1        EEP_SEL(0);     //选择EEP
+  94   1        SPROG_ADDR_L = 0x00;    //eeprom.起始地址L
+  95   1        SPROG_ADDR_H = 0x00;    //eeprom.起始地址H
+  96   1        SPROG_ADDR_H &= ~(0x7C);  //选择要写的页
+  97   1        
+  98   1        SPROG_CMD = 0x96;   //EEPROM.页擦命令
+  99   1        
+ 100   1        _nop_();      //delay
+ 101   1        _nop_();
+ 102   1        _nop_();
+ 103   1        _nop_();
+ 104   1        
+ 105   1        SPROG_ADDR_L = 0x00;
+ 106   1        SPROG_ADDR_H = 0x00;
+ 107   1      
+ 108   1        EA = 1;       //开总中断
+ 109   1      }
+ 110          //==============================================================================//
+ 111          /*
+ 112          *@Function  : Eeprom_Write_Byte_Check
+ 113          *@Description : Eeprom写入1byte数据并做校验
+ 114          *@Detailed  : (uchar write_time:写操作时间选择：建议固定为23.5us)
+C51 COMPILER V9.54   DRV_EEP                                                               08/01/2024 11:26:15 PAGE 3   
+
+ 115          *@param in  : page,addr,write_byte
+ 116          *@param   : [page]:选择将要写入的页;[addr]:当前页对应的地址(0~1023);[write_byte]:待写入的数据
+ 117          *@return  : [bit Write_Check]:TRUE-1.写入成功;FALSE-0.写失败
+ 118          */
+ 119          //==============================================================================//
+ 120          bit Eeprom_Write_Byte_Check(uint8_t page,uint16_t addr,uint8_t write_byte)
+ 121          {
+ 122   1        bit Write_Check = 0;
+ 123   1        
+ 124   1        Eeprom_Write_Byte(addr,write_byte);   //write 1 byte
+ 125   1        
+ 126   1        if(Eeprom_Read_Byte(page,addr) == write_byte) //回读数据.对比
+ 127   1        {
+ 128   2          Write_Check = TRUE; //成功
+ 129   2        }
+ 130   1        else
+ 131   1        {
+ 132   2          Write_Check = FALSE;  //失败
+ 133   2        }
+ 134   1        
+ 135   1        return Write_Check;
+ 136   1      }
+ 137          //==============================================================================//
+ 138          /*
+ 139          *@Function  : Eeprom_Write_Byte
+ 140          *@Description : Eeprom写1byte数据
+ 141          *@Detailed  : (uchar write_time:写操作时间选择：建议固定为23.5us)
+ 142          *@param in  : sAddr,sData
+ 143          *@param   : [sAddr]:当前页对应的地址(0~1023);[sData]:待写入的数据
+ 144          *@return  : none
+ 145          */
+ 146          //==============================================================================//
+ 147          void Eeprom_Write_Byte(uint16_t sAddr,uint8_t sData)
+ 148          {
+ 149   1        EA = 0;       //关总中断
+ 150   1        
+ 151   1        SPROG_ADDR_L = 0x00;    //eeprom.起始地址L
+ 152   1        SPROG_ADDR_H = 0x00;    //eeprom.起始地址H
+ 153   1        SPROG_ADDR_H &= ~(0x7C);  //选择要写的页
+ 154   1        SPROG_ADDR_L = sAddr;
+ 155   1        SPROG_ADDR_H |= (sAddr>>8)&0x03;//选择要写入地址
+ 156   1        SPROG_DATA = sData;   //准备写入的数据
+ 157   1        
+ 158   1        SPROG_CMD = 0x69;   //EEPROM.字节烧写
+ 159   1        
+ 160   1        _nop_();      //delay
+ 161   1        _nop_();
+ 162   1        _nop_();
+ 163   1        _nop_();
+ 164   1        
+ 165   1        SPROG_ADDR_L = 0x00;
+ 166   1        SPROG_ADDR_H = 0x00;
+ 167   1        
+ 168   1        EA = 1;       //开总中断
+ 169   1      }
+ 170          //==============================================================================//
+ 171          /*
+ 172          *@Function  : Eeprom_Read_Byte
+ 173          *@Description : Eeprom读数据
+ 174          *@param in  : page,Byte_N
+ 175          *@param   : [page]:选择将要读取的页(只有1页,固定值0);[Byte_N]:读取页的第Byte_N字节 (0-1023)
+ 176          *@return  : 返回读页的第Byte_N字节的数据.
+C51 COMPILER V9.54   DRV_EEP                                                               08/01/2024 11:26:15 PAGE 4   
+
+ 177          */
+ 178          //==============================================================================//
+ 179          uint8_t Eeprom_Read_Byte(uint8_t page,uint16_t Byte_N)
+ 180          {
+ 181   1        uint8_t code *P_Rank;
+ 182   1        P_Rank = (0xFC00 - (page*1024) - Rom_Code_Offset);  //eeprom.起始地址
+ 183   1        return (*(P_Rank + Byte_N));    //读取指定地址数据
+ 184   1      }
+ 185          
+ 186          /*----------End of program code----------*/
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    190    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      2       4
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----       1
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

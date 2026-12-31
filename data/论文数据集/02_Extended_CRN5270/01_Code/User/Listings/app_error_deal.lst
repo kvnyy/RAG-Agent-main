@@ -1,0 +1,501 @@
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_ERROR_DEAL
+OBJECT MODULE PLACED IN .\Objects\app_error_deal.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_error_deal.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..
+                    -\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\
+                    -Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_error_deal.lst) TABS(2) OBJECT(.\Objects\app_error_deal.ob
+                    -j)
+
+line level    source
+
+   1          //********************************************************************************************************
+             -*********  
+   2          //Copyright: chipsun 2020
+   3          //File name: error_deal.c
+   4          //brief RO机进水器中的漏水故障，泵频繁启停故障，缺水故障，低温故障，泵超时故障
+   5          //Author: 
+   6          //Version: V00
+   7          //Description:故障处理
+   8          
+   9          //Others:
+  10          //Log:20201113 初版
+  11          //********************************************************************************************************
+             -*********  
+  12          #include "..\USER_APP\inc\app_error_deal.h"
+  13          #include "..\USER_APP\Inc\app_tds_cal.h"
+  14          #include "..\USER_APP\inc\app_work_statues.h"
+  15          #include "..\USER_APP\inc\app_key_deal.h"
+  16          #include "..\USER_HALL\inc\api_uart_protocol.h"
+  17          #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  18          #include "..\USER_HALL\inc\api_adctds.h"
+  19          #include "..\USER_APP\inc\app_filter_deal.h"
+  20          #include "..\USER_APP\inc\app_factory_test.h"
+  21          #include "..\USER_HALL\inc\api_faucet_protocol.h"
+  22          //********************************************************************************************************
+             -*********  
+  23          ///*define----------------------------------------*/
+  24          
+  25          /*TDS故障*/
+  26          enum{
+  27            C_TDSIN_ERR = 0X01,             //原水TDS故障
+  28            C_TDSOUT_ERR = 0X02,            //纯水TDS故障 
+  29          };
+  30          
+  31          /*globle variable-------------------------------*/
+  32          xdata uint8_t g_Error_Flag = 0;      //故障寄存器  
+  33          bit F_WaterLackWarn = 0;             //缺水预警标志
+  34          bit F_WaterOverTime = 0;             //超时保护预警
+  35          xdata uint16_t g_WaterTime_cnt = 0;  //制水超时保护
+  36          xdata uint16_t g_WaterTime_pulse = 0; //单次制水的脉冲
+  37          xdata uint8_t g_WaterTime_flow = 0;   //单次制水的升数
+  38          xdata uint16_t s_BumpOnOfftime_cnt = 0;  //泵频繁启停时间累加
+  39          
+  40          xdata uint16_t g_SingClenWat_pulse = 0; //单次生活水脉冲
+  41          xdata uint8_t g_SingClenWat_flow = 0;   //单次生活水流量
+  42          /*Private Variable------------------------------*/
+  43          static xdata uint16_t s_WaterLeakSampletime = 0;    //连续多久采集到漏水报警
+  44          static xdata uint16_t s_WaterLackchk_delaytime = c_WaterLack_PumbNowork; //连续低压开关断开计时,上电检测缺
+             -水要直接报
+  45          static xdata uint16_t s_WaterLackchktime = 0;       //泵工作时连续低压开关断开计时
+  46          static xdata uint16_t s_MotorOnTimer_Now = 0;       //当前的启停时间
+  47          static xdata uint16_t s_MotorOnTimer_Last = 0;      //上一次的启停时间  
+  48          static xdata uint8_t  s_TDSTemperLow_Timer = 0;     // TDS低温故障检测时间
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 2   
+
+  49          static xdata uint8_t s_TDSTemperInLow_Timer = 0;   //进水TDS低温故障检测时间
+  50          static xdata uint8_t  s_TDSFault_Time = 0;          //TDS故障时间计数，NTC故障 
+  51          //static xdata uint8_t  s_TDSINErr_Time = 0;        //原水TDS故障时间计数，
+  52          static xdata uint8_t  s_TDSErr_buf = 0;             //TDS故障缓存
+  53          
+  54          static xdata uint16_t s_Pumblock_cnt = 0;           //泵堵转时间计时
+  55          //static xdata TimeDly_t s_ErrorDeal_TimeDly;         //uart处理的时机
+  56          static xdata uint8_t  s_time100ms_cnt = 0;          //0.1S时基++ 
+  57          static xdata uint8_t  s_time20ms_cnt = 0;           //0.1S时基++
+  58          
+  59          bit F_WorkTime_En = 0;                              //启动工作计时
+  60          bit F_BumpOncnt_En = 0;                             //频繁启停计数标志
+  61          
+  62          bit F_PurOut_CapOK = 0;                             //纯水出水量到达
+  63          bit F_ClenOut_CapOk = 0;                            //净水出水量到达
+  64          bit F_WorkOver_Stop = 0;                            //超时停机断水
+  65          ///*报警鸣叫声音的判断*/
+  66          //static xdata uint16_t s_ErrorBuzTime = 0;         //故障时蜂鸣器鸣叫的时间
+  67          //bit F_WorkOverTimeBuz = 0;
+  68          
+  69          //bit F_WaterLeakBuz = 0;
+  70          
+  71          /*function declare------------------------------*/
+  72          void WaterLeakDeal_fun(void);
+  73          //void WaterLackDeal_fun(void);
+  74          //void FrequentStartorStop_Deal_fun(void);
+  75          void BumpWorkOverTimeDeal_fun(void);
+  76          void LowTemperatureDeal_fun(void);
+  77          
+  78          /*Private function------------------------------*/
+  79          /**5ms
+  80          *@ Description:漏水故障判断
+  81          * @param req - none
+  82          * @param ind - none
+  83          * @return none
+  84          */
+  85          void WaterLeakDeal_fun(void)
+  86          {
+  87   1        xdata uint16_t d_AD_temp = 0;
+  88   1        bit f_WaterLeakflag = 0;
+  89   1        d_AD_temp = Get_WaterLeak_12bitAD();
+  90   1        /*AD阀值的判断*/
+  91   1        if (d_AD_temp > c_Water_AD_Thresholds){
+  92   2          f_WaterLeakflag = 1;
+  93   2        }
+  94   1        else if (d_AD_temp < (c_Water_AD_Thresholds - 16*3)){
+  95   2          f_WaterLeakflag = 0;
+  96   2        }
+  97   1        /*连续一段时间内漏报*/
+  98   1        if (f_WaterLeakflag == 1){
+  99   2          s_WaterLeakSampletime++;
+ 100   2          if (s_WaterLeakSampletime >= c_WaterLeak_SampleTime){
+ 101   3            s_WaterLeakSampletime = c_WaterLeak_SampleTime;
+ 102   3            if (~g_Error_Flag & cf_Error3){
+ 103   4              g_Error_Flag |= cf_Error3;
+ 104   4            }
+ 105   3          }
+ 106   2        }
+ 107   1        else{
+ 108   2          if (s_WaterLeakSampletime > (c_WaterLeak_SampleTime - 3)){
+ 109   3            s_WaterLeakSampletime--;
+ 110   3          }
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 3   
+
+ 111   2          else{
+ 112   3            s_WaterLeakSampletime = 0;
+ 113   3            g_Error_Flag &= (~cf_Error3);
+ 114   3          }
+ 115   2        }
+ 116   1      }
+ 117          
+ 118          ///**
+ 119          //*@ Description:缺水故障判断：泵未工作时:检测低压开关为断开状态，执行缺水报警
+ 120          //*  //泵工作时：连续90S检测到低压开关断开的状态，预警关闭泵和阀，5S内检测到低压
+ 121          //   //闭合则恢复工作，反之报警
+ 122          //   //5ms
+ 123          //* @param req - none
+ 124          //* @param ind - none
+ 125          //* @return none
+ 126          //*/
+ 127          //void WaterLackDeal_fun(void)
+ 128          //{ 
+ 129          //  /*泵未工作*/
+ 130          //  if ((g_State_SW & WorkStateB0_SWL) == 0){
+ 131          //    if ((g_State_Work == C_WorkState_Stop) || (g_State_Work == C_WorkState_WaterFull)){
+ 132          //      if (~g_Error_Flag & cf_Error8){
+ 133          //        s_WaterLackchk_delaytime++;
+ 134          //        if (s_WaterLackchk_delaytime >= c_WaterLack_PumbNowork){
+ 135          //          s_WaterLackchk_delaytime = c_WaterLack_PumbNowork;
+ 136          //          g_Error_Flag |= cf_Error8;
+ 137          //        }
+ 138          //      }   
+ 139          //    }
+ 140          //    else {//泵工作中判断
+ 141          //      if ((g_State_Work >= C_WorkState_Water) || (g_State_Work <= C_WorkState_HolidayClr)){
+ 142          //        s_WaterLackchk_delaytime = 0;
+ 143          //        s_WaterLackchktime++;
+ 144          //        if (s_WaterLackchktime >= c_WaterLackFault_time){
+ 145          //          s_WaterLackchktime = c_WaterLackFault_time;
+ 146          //          if (~g_Error_Flag & cf_Error8){
+ 147          //            g_Error_Flag |= cf_Error8;
+ 148          //          }
+ 149          //        }
+ 150          //        else if (s_WaterLackchktime >= c_WaterLackWarn_time){
+ 151          //          F_WaterLackWarn = 1;
+ 152          //        }
+ 153          //      }
+ 154          //    }
+ 155          //  }
+ 156          //  else {
+ 157          //    s_WaterLackchk_delaytime = 0;
+ 158          //    s_WaterLackchktime = 0;
+ 159          //    F_WaterLackWarn = 0;
+ 160          //    g_Error_Flag &= (~cf_Error8);
+ 161          //  }
+ 162          //}
+ 163          
+ 164          /**
+ 165          *@ Description:泵频繁启停故障，检测到跳动周期>=1S且相邻2次周期误差小于20%
+ 166          * //的高压开关信号，判断为频繁启停，连续频繁启停20分钟，执行泵频繁启停保护
+ 167          * //100ms
+ 168          * @param req - none
+ 169          * @param ind - none
+ 170          * @return none
+ 171          */
+ 172          //void FrequentStartorStop_Deal_fun(void)
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 4   
+
+ 173          //{
+ 174          //  xdata uint16_t d_Error_Temp_Max;
+ 175          //  xdata uint16_t d_Error_Temp_Min;
+ 176          //  /*频繁启停判断*/
+ 177          //  if (s_MotorOnTimer_Now < 1220){
+ 178          //    //60*20*1+20
+ 179          //    s_MotorOnTimer_Now++;
+ 180          //  }
+ 181          //  
+ 182          //  if ((g_State_Work >= C_WorkState_Water) && (g_State_Work <= C_WorkState_HolidayClr)){
+ 183          //    if (!F_BumpOncnt_En){
+ 184          //      F_BumpOncnt_En = 1;
+ 185          //      if (s_MotorOnTimer_Now < (20*60*1)){
+ 186          //        d_Error_Temp_Max = s_MotorOnTimer_Last*20;
+ 187          //        d_Error_Temp_Max = d_Error_Temp_Max/100;
+ 188          //        d_Error_Temp_Min = s_MotorOnTimer_Last - d_Error_Temp_Max;
+ 189          //        d_Error_Temp_Max = s_MotorOnTimer_Last + d_Error_Temp_Max;
+ 190          //        if (s_MotorOnTimer_Now < (20*2)){
+ 191          //          F_WorkTime_En = 1;
+ 192          //        }
+ 193          //        else{
+ 194          //          if ((s_MotorOnTimer_Now > d_Error_Temp_Min) && (s_MotorOnTimer_Now < d_Error_Temp_Max)){
+ 195          //            F_WorkTime_En = 1;
+ 196          //          }
+ 197          //          else{
+ 198          //            F_WorkTime_En = 0;
+ 199          //          }       
+ 200          //        }
+ 201          //      } 
+ 202          //        s_MotorOnTimer_Last = s_MotorOnTimer_Now;
+ 203          //        s_MotorOnTimer_Now = 0;
+ 204          //    }
+ 205          //    if(s_MotorOnTimer_Now > (20*60*1)){
+ 206          //      // 制水超过1min 计时清零
+ 207          //      F_WorkTime_En = 0;
+ 208          //    }                 
+ 209          //  }
+ 210          //  else{
+ 211          //    F_BumpOncnt_En = 0;
+ 212          //    if (s_MotorOnTimer_Now > (60*20*1)){
+ 213          //      F_WorkTime_En = 0;
+ 214          //    }
+ 215          //  }
+ 216          //  /*频繁启停计时*/
+ 217          //  if (F_WorkTime_En){
+ 218          //    if (~g_Error_Flag & cf_Error2){
+ 219          //      s_BumpOnOfftime_cnt++;
+ 220          //      if (s_BumpOnOfftime_cnt > c_FreqOnOff_Time){
+ 221          //        F_WorkTime_En = 0;
+ 222          //        s_BumpOnOfftime_cnt = 0;
+ 223          //        g_Error_Flag |= cf_Error2;
+ 224          //      }
+ 225          //    }
+ 226          //  }
+ 227          //  else{
+ 228          //    s_BumpOnOfftime_cnt = 0;
+ 229          //  }
+ 230          //  /*屏蔽泵频繁启停*/
+ 231          //  
+ 232          //}
+ 233          /**
+ 234          *@ Description:连续制水工作时间达到30分钟时，蜂鸣器提示预警，当达到33分钟，
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 5   
+
+ 235          * //执行超时保护，机器不工作 1s时基,放在定时中断立计时
+ 236          * @param req - none
+ 237          * @param ind - none
+ 238          * @return none
+ 239          */
+ 240          void BumpWorkOverTimeDeal_fun(void)
+ 241          {
+ 242   1        /*取水量*/
+ 243   1        g_OutWat_Cap = g_OutWaterYield_Buf[g_WaterYield_KEY_Cnt];
+ 244   1        if ((g_State_Work == C_WorkState_Water) || (g_State_Work == C_WorkState_FClrWarn)){
+ 245   2      //    if (~g_Error_Flag & cf_Error1){
+ 246   2          if(!F_WorkOver_Stop){
+ 247   3      //      g_WaterTime_cnt++;
+ 248   3            if (g_WaterTime_cnt > c_MotorWork_OverTimer_20min){
+ 249   4              g_WaterTime_cnt = 0;
+ 250   4      //          g_Error_Flag |= cf_Error1;
+ 251   4              if ((g_FilterAcc_CMD & C_Disp_AccF) != C_Disp_AccF){
+ 252   5                /*流量加速测试的时候不进行停机*/        
+ 253   5                F_WorkOver_Stop = 1;
+ 254   5              }
+ 255   4            }
+ 256   3            /*流量超过8L*/
+ 257   3            if (g_WaterTime_pulse >= C_FLOW_PULSE_05L)
+ 258   3            {
+ 259   4              g_WaterTime_pulse = 0;
+ 260   4              g_WaterTime_flow++;
+ 261   4      //        if (g_WaterTime_flow >= C_MotorWork_OverFlow)
+ 262   4      //        {//制水超过一定的升数
+ 263   4      //          g_WaterTime_flow = 0;
+ 264   4      ////          g_Error_Flag |= cf_Error1;
+ 265   4      //          if ((g_FilterAcc_CMD & C_Disp_AccF) != C_Disp_AccF){
+ 266   4      //          /*流量加速测试的时候不进行停机*/          
+ 267   4      //            F_WorkOver_Stop = 1;
+ 268   4      //          }
+ 269   4      //        }
+ 270   4      //        else 
+ 271   4              if (g_OutWat_Cap == 0)
+ 272   4              {
+ 273   5                g_WaterTime_flow = 0;
+ 274   5              }
+ 275   4              else
+ 276   4              {
+ 277   5                if (g_WaterTime_flow >= g_OutWat_Cap)
+ 278   5                {//纯水出水量到达
+ 279   6                    F_PurOut_CapOK = 1;
+ 280   6                }         
+ 281   5              }         
+ 282   4            }
+ 283   3            
+ 284   3            
+ 285   3      //      else if (g_WaterTime_cnt == c_MotorWork_WarnTimer_400G){
+ 286   3      //        F_WaterOverTime = 1;  
+ 287   3      //      }
+ 288   3          }
+ 289   2          g_SingClenWat_pulse = 0;
+ 290   2          g_SingClenWat_flow = 0;
+ 291   2          F_ClenOut_CapOk = 0;
+ 292   2        }
+ 293   1        else{
+ 294   2      //    if (~g_Error_Flag & cf_Error1){
+ 295   2          if(!F_WorkOver_Stop){
+ 296   3            F_WaterOverTime = 0;
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 6   
+
+ 297   3            /*净水流量超了，故障*/
+ 298   3            if (g_State_SW & WorkStateB0_ClenWat_SW)
+ 299   3            {//净水流量
+ 300   4              if (g_SingClenWat_pulse >= C_CLEANWAT_PULSE_05L)
+ 301   4              {
+ 302   5                g_SingClenWat_pulse = 0;
+ 303   5                g_SingClenWat_flow++;
+ 304   5                if (g_SingClenWat_flow >= C_MotorWork_OverFlow)
+ 305   5                {//净水超过一定的升数
+ 306   6                  g_SingClenWat_flow = 0;
+ 307   6      //            g_Error_Flag |= cf_Error1;
+ 308   6                  if ((g_FilterAcc_CMD & C_Disp_AccF) != C_Disp_AccF){
+ 309   7                    /*流量加速测试的时候不进行停机*/            
+ 310   7                      F_WorkOver_Stop = 1;
+ 311   7                  }
+ 312   6                }
+ 313   5                else if (g_OutWat_Cap == 0)
+ 314   5                {
+ 315   6                  F_ClenOut_CapOk = 0;
+ 316   6                }
+ 317   5                else if (g_SingClenWat_flow >= g_OutWat_Cap)
+ 318   5                {//出净水的水量到了
+ 319   6                  F_ClenOut_CapOk = 1;
+ 320   6                }         
+ 321   5              }
+ 322   4            }
+ 323   3            else
+ 324   3            {//
+ 325   4              g_SingClenWat_pulse = 0;
+ 326   4              g_SingClenWat_flow = 0;
+ 327   4              F_ClenOut_CapOk = 0;
+ 328   4            }     
+ 329   3          } 
+ 330   2          g_WaterTime_cnt = 0;
+ 331   2          
+ 332   2          g_WaterTime_pulse = 0;
+ 333   2          g_WaterTime_flow = 0;
+ 334   2          F_PurOut_CapOK = 0;
+ 335   2        }
+ 336   1        /*屏蔽泵超时*/
+ 337   1        if (g_KeyType & SHIELDPROTECT_OK){
+ 338   2      //    g_Error_Flag &= ~cf_Error1;
+ 339   2          F_WorkOver_Stop = 0;
+ 340   2          g_WaterTime_cnt = 0;
+ 341   2          
+ 342   2          if (g_OutWat_Cap == 0)
+ 343   2          {
+ 344   3            /*纯水*/
+ 345   3            g_WaterTime_pulse = 0;
+ 346   3            g_WaterTime_flow = 0;
+ 347   3            F_PurOut_CapOK = 0;
+ 348   3            /*净水*/
+ 349   3            g_SingClenWat_pulse = 0;
+ 350   3            g_SingClenWat_flow = 0;
+ 351   3            F_ClenOut_CapOk = 0;      
+ 352   3          }
+ 353   2          
+ 354   2        }  
+ 355   1      }
+ 356          
+ 357          /**
+ 358          *@ Description:当进水或出水NTC探测到的水温<=3.0℃
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 7   
+
+ 359          * //执行超时保护，机器不工作，重上电解除 20ms时基
+ 360          * @param req - none
+ 361          * @param ind - none
+ 362          * @return none
+ 363          */
+ 364          void LowTemperatureDeal_fun(void)
+ 365          {
+ 366   1        xdata TDS_Param_t tdsparam_temp;
+ 367   1        /*TDS低温故障*/
+ 368   1        if (Get_TDS_Statues(1) == NORMAL){
+ 369   2            tdsparam_temp = Get_TDS_Parameters(1);
+ 370   2            if (tdsparam_temp.Temperature <= 3){
+ 371   3              if (~g_Error_Flag & cf_Error6){
+ 372   4                s_TDSTemperLow_Timer++;
+ 373   4                if (s_TDSTemperLow_Timer > 250){
+ 374   5                  s_TDSTemperLow_Timer = 0;
+ 375   5                  g_Error_Flag |= cf_Error6;
+ 376   5                }
+ 377   4              }
+ 378   3            }
+ 379   2            else {
+ 380   3              s_TDSTemperLow_Timer = 0;       
+ 381   3            }
+ 382   2          }
+ 383   1      #ifdef TDS_IN_EN  
+ 384   1        /*进水低温*/
+ 385   1        if (Get_TDS_Statues(0) == NORMAL){
+ 386   2            tdsparam_temp = Get_TDS_Parameters(0);
+ 387   2            if (tdsparam_temp.Temperature <= 3){
+ 388   3              if (~g_Error_Flag & cf_Error6){
+ 389   4                s_TDSTemperInLow_Timer++;
+ 390   4                if (s_TDSTemperInLow_Timer > 250){
+ 391   5                  s_TDSTemperInLow_Timer = 0;
+ 392   5                  g_Error_Flag |= cf_Error6;
+ 393   5                }
+ 394   4              }
+ 395   3            }
+ 396   2            else {
+ 397   3              s_TDSTemperInLow_Timer = 0;       
+ 398   3            }
+ 399   2          } 
+ 400   1      #endif  
+ 401   1        /*出水TDS故障，包括TDS短路和断路*/      
+ 402   1          if (Get_TDS_Statues(1) == FAULT){
+ 403   2            s_TDSFault_Time++;
+ 404   2            if (s_TDSFault_Time > 50){
+ 405   3              s_TDSFault_Time = 50;
+ 406   3              s_TDSErr_buf |= C_TDSOUT_ERR;
+ 407   3            }
+ 408   2          }
+ 409   1          else{
+ 410   2            s_TDSFault_Time = 0;
+ 411   2            s_TDSErr_buf &= ~C_TDSOUT_ERR;
+ 412   2          }
+ 413   1          if (s_TDSErr_buf)
+ 414   1          {//原水或纯水TDS有故障
+ 415   2            g_Error_Flag |= cf_Error7;
+ 416   2          }
+ 417   1          else
+ 418   1          {
+ 419   2            g_Error_Flag &= (~cf_Error7);
+ 420   2          }     
+C51 COMPILER V9.54   APP_ERROR_DEAL                                                        08/01/2024 11:26:07 PAGE 8   
+
+ 421   1      }
+ 422          
+ 423          /**
+ 424          *@ Description:RO机故障处理
+ 425          * //时基5ms
+ 426          * @param req - none
+ 427          * @param ind - none
+ 428          * @return none
+ 429          */
+ 430          void Error_Deal_mainloop(void)
+ 431          {
+ 432   1          if (!g_factory_en_f)
+ 433   1          {//非常测模式，判断漏水
+ 434   2            WaterLeakDeal_fun();
+ 435   2          }
+ 436   1      //    WaterLackDeal_fun();
+ 437   1          s_time100ms_cnt++;
+ 438   1          s_time20ms_cnt++;
+ 439   1          if (s_time20ms_cnt >= 2){
+ 440   2            /*20ms*/
+ 441   2            LowTemperatureDeal_fun();
+ 442   2            s_time20ms_cnt = 0;
+ 443   2          }
+ 444   1          if(s_time100ms_cnt >= 5){
+ 445   2            /*50ms*/
+ 446   2      //      FrequentStartorStop_Deal_fun();
+ 447   2            if (!g_factory_en_f)
+ 448   2            {//非常测模式，判断漏水     
+ 449   3              BumpWorkOverTimeDeal_fun();
+ 450   3            }
+ 451   2            s_time100ms_cnt = 0;
+ 452   2          }
+ 453   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    700    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     29       6
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      7       1
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

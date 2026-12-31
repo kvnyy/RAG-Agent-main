@@ -1,0 +1,117 @@
+C51 COMPILER V9.54   DRV_GPIO                                                              03/20/2023 10:04:22 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_GPIO
+OBJECT MODULE PLACED IN .\Objects\drv_gpio.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_gpio.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Librar
+                    -ies\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librari
+                    -es\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_gpio.lst) TABS(2) OBJECT(.\Objects\drv_gpio.obj)
+
+line level    source
+
+   1          /**************************************************************************
+   2          Copyright : Chipsun CO.,Ltd 2020
+   3          File name : drv_gpio.c
+   4          Author    : 黄小岩
+   5          Version   : V0.2
+   6          Created Date  ：2021/02/03
+   7          Function  : GPIO初始化
+   8          Description : 负载输出:LED灯/背光灯板输出.
+   9          ***************************************************************************/
+  10          /*-------------------------------------------------------------------------/
+  11          Version Record:
+  12          Update List:  V0.0 2020/12/28 (黄小岩)
+  13          1.初始模板版本创建.
+  14          
+  15          Update List:  V0.1 2021/01/13 (黄小岩)
+  16          1.硬件改板，端口更改，取消4个平面灯柱。
+  17          2.GPIO统一合并到一个文件，统一初始化，下分各个功能模块.
+  18          
+  19          Update List:  V0.2 2021/02/03 (黄小岩)
+  20          1.硬件改板,由SN改为BYD.
+  21          **------------------------------------------------------------------------*/
+  22          
+  23          /*include---------------------------------------------------*/
+  24          #include "..\MCU_DRV\inc\drv_gpio.h"
+  25          /*----------------------------------------------------------*/
+  26          
+  27          /*define----------------------------------------------------*/
+  28          /*LED灯*/
+  29          #define LED_CFG_PH_PIN (P_LED_CBG_BIT|P_LED_CBR_BIT|P_LED_CFB_BIT|P_LED_CFG_BIT|P_LED_CFR_BIT|P_LED_ROB_BI
+             -T)
+  30          #define LED_CFG_PC_PIN (P_LED_ROG_BIT|P_LED_ROR_BIT|P_LED_BLU1_BIT|P_LED_YELL1_BIT)
+  31          #define LED_CFG_PB_PIN (P_LED_BLU2_BIT|P_LED_YELL2_BIT|P_LED_RED2_BIT|P_LED_BLU3_BIT|P_LED_YELL3_BIT|P_LED
+             -_RED3_BIT)
+  32          #define LED_CFG_PE_PIN (P_LED_RED1_BIT)
+  33          #define LED_CFG_PA_PIN (P_LED_CBB_BIT)
+  34          /*干簧管*/
+  35          #define REED_PA_PININ (P_REED_SWITCH_BIT) //输入引脚
+  36          /*Function declare------------------------------------------*/
+  37          
+  38          /*Function--------------------------------------------------*/
+  39          /*----------Start of program code----------*/
+  40          
+  41          //==============================================================================//
+  42          /*
+  43          *@Function  : LED_io_Init
+  44          *@Description : Led灯、背光板 IO口初始化
+  45          *@param in  : none
+  46          *@param   : none
+  47          *@return  : none
+  48          */
+  49          //==============================================================================//
+  50          void LED_io_Init(void)
+  51          { 
+C51 COMPILER V9.54   DRV_GPIO                                                              03/20/2023 10:04:22 PAGE 2   
+
+  52   1        DATAB = 0x38; //PB.预赋值.0xff 
+  53   1        TRISB &= ~LED_CFG_PB_PIN; //GPIO->out (0-out,1-in)
+  54   1        
+  55   1        DATAC |= LED_CFG_PC_PIN;  //PC.预赋值.0xff
+  56   1        TRISC &= ~LED_CFG_PC_PIN; //GPIO->out (0-out,1-in)
+  57   1        
+  58   1        DATAH |= LED_CFG_PH_PIN;  //PH.预赋值.0xff
+  59   1        TRISH &= ~LED_CFG_PH_PIN; //GPIO->out (0-out,1-in)
+  60   1        
+  61   1        DATAA |= LED_CFG_PA_PIN;  //PG.预赋值.0xff
+  62   1        TRISA &= ~LED_CFG_PA_PIN; //GPIO->out (0-out,1-in)
+  63   1      
+  64   1        DATAE |= LED_CFG_PE_PIN;  //PG.预赋值.0xff
+  65   1        TRISE &= ~LED_CFG_PE_PIN; //GPIO->out (0-out,1-in)    
+  66   1      }
+  67          
+  68          //==============================================================================//
+  69          /*
+  70          *@Function  : REED_io_Init
+  71          *@Description : 干簧管 IO口初始化
+  72          *@param in  : none
+  73          *@param   : none
+  74          *@return  : none
+  75          */
+  76          //==============================================================================//
+  77          void REED_io_Init(void)
+  78          {
+  79   1        DATAA &= ~REED_PA_PININ;  //PG.预赋值.0xff
+  80   1        TRISA |= REED_PA_PININ; //GPIO->out (0-out,1-in)
+  81   1        BUS2_REG_SET(PU_PA,REED_PA_PININ); //PA.PU上拉 
+  82   1      }
+  83          
+  84          /*----------End of program code----------*/
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     44    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

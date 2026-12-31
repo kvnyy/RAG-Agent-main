@@ -1,0 +1,21 @@
+任务1:  生成AT命令的交互，发送、解析。可以参考 "wifi模块资料/woniu_4g_APP - v08 - 20250827/USER_HALL/src/api_hf_lpt262.c" 文件，但最好让ai自己写一版，我想看看大模型出来的有什么思路的区别。
+	注意点: 
+	     芯片平台是BYD的BF7807, 因为没有使用RTOS 实时操作系统, 所以AT命令最好是异步 且不阻塞的。
+	     BF7807 芯片的 SRAM只有16K，所以尽可能的节省资源，hf-lpt262模块的OTA一包最小是512字节，但是AT命令使用string，所以接收buffer要大于1024	
+
+任务2:  分析 api_canane_wifi_protocol.c 的代码，这是旧的协议，采用的是HEX + TLV的方式，现在需要使用AT命令。
+	     主要的是要让 api_canane_wifi_protocol.c 的一些功能让 AT命令替代掉。
+   	     api_canane_wifi_protocol.c 上传的协议内容在 “开能硬件通用通讯协议_V2.9.6.xlsx”中，但不是所有的全部用到，具体的要看 api_canane_wifi_protocol.c 的使用。
+	    AT命令的协议在 ”2RTW配置指令.txt“ 中，具体的说明在 ”Profile_2RTW.xlsx“ ”Profile_2RTW（1）.xlsx“中。
+
+任务3：at模块的代码最好要和其他解耦，hf_lpt262.c 是我写的，可以参考；因为 api_canane_wifi_protocol.c  以及其他的文件中使用了很多的全局变量，如果AT命令要使用到，最好不要直接参与，可以使用依赖注入的方式、回调的形式去参与，比如上报数据的时候就可以这样。
+
+
+任务4：设备需要OTA升级功能，可以参考 “华为平台OTA过程.docx”，“MCU OTA流程文档.docx” 以及AT命令的手册。
+	      具体初始化的流程可以参考 “通讯过程.pdf”
+
+最终要求： 就是将生成的AT命令的代码，替换掉原来的 api_canane_wifi_protocol.c 功能。
+
+
+
+文件都是加密的，解密的源码在 path: 解密文件中

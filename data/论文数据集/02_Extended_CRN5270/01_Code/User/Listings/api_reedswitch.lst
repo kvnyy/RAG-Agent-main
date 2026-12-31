@@ -1,0 +1,85 @@
+C51 COMPILER V9.54   API_REEDSWITCH                                                        03/20/2023 09:08:00 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_REEDSWITCH
+OBJECT MODULE PLACED IN .\Objects\api_reedswitch.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_reedswitch.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(.
+                    -.\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..
+                    -\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_reedswitch.lst) TABS(2) OBJECT(.\Objects\api_reedswitch.o
+                    -bj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2023
+   3          File name: api_reedswitch.c
+   4          Author: 
+   5          Version: V00
+   6          Description:干簧管驱动程序
+   7          
+   8          Others:
+   9          Log:20230216 初版
+  10          *************************************************/
+  11          /*include-------------------------------------------------*/
+  12          #include "..\USER_HALL\inc\api_reedswitch.h"
+  13          
+  14          /*define--------------------------------------------------*/
+  15          #define C_REEDSW_FILTER   (20)    //开关滤波时间
+  16          
+  17          /*globle variable-----------------------------------------*/
+  18          xdata uint8_t g_SenceSW_sta = 0;    //传感器开关状态
+  19          
+  20          /*private variable----------------------------------------*/
+  21          static xdata uint8_t s_ReedSwFilterEn_High = 0;  //闭合滤波
+  22          static xdata uint8_t s_ReedSwFilterDn_High = 0;  //断开滤波
+  23          
+  24          /*function------------------------------------------------*/
+  25          
+  26          /*
+  27          *@description:干簧管开关状态判断
+  28          *@param:
+  29          *@param:
+  30          *@param:
+  31          *@return:none
+  32          };
+  33          */
+  34          void ReedSwitch_Scan(void)
+  35          {
+  36   1        if (P_REED_SWITCH == 0){
+  37   2          /*干簧管闭合消抖*/
+  38   2          s_ReedSwFilterDn_High = 0;
+  39   2          s_ReedSwFilterEn_High++;
+  40   2          if (s_ReedSwFilterEn_High > C_REEDSW_FILTER){
+  41   3            s_ReedSwFilterEn_High = C_REEDSW_FILTER + 1;
+  42   3            g_SenceSW_sta |= REEDSWITCH_ON;
+  43   3          }
+  44   2        }
+  45   1        else{//干簧管断开
+  46   2          s_ReedSwFilterEn_High = 0;
+  47   2          s_ReedSwFilterDn_High++;
+  48   2          if (s_ReedSwFilterDn_High > C_REEDSW_FILTER){
+  49   3            s_ReedSwFilterDn_High = C_REEDSW_FILTER+1;
+  50   3            g_SenceSW_sta &= ~REEDSWITCH_ON;
+  51   3          }
+  52   2        } 
+C51 COMPILER V9.54   API_REEDSWITCH                                                        03/20/2023 09:08:00 PAGE 2   
+
+  53   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     57    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      3    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

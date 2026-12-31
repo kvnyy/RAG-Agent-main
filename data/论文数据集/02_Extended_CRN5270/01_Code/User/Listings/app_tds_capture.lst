@@ -1,0 +1,490 @@
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_TDS_CAPTURE
+OBJECT MODULE PLACED IN .\Objects\app_tds_capture.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_tds_capture.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(.
+                    -.\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..
+                    -\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_tds_capture.lst) TABS(2) OBJECT(.\Objects\app_tds_capture
+                    -.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: tds_drv.c
+   4          Author: 
+   5          Version: V00
+   6          Description:½«²É¼¯µ½µÄTDSµÄADÖµ×ª»¯ÊýÖµ
+   7          
+   8          Others:
+   9          Log:20200611 ³õ°æ
+  10          *************************************************/
+  11          /*include system-------------------------------*/
+  12          #include "..\USER_APP\inc\app_tds_capture.h"
+  13          
+  14          /*------------const value----------------------*/
+  15          // ***************************************************************************
+  16          // AdcValueList_TDS[]±í¸ñ : ADÖµ±í,10bit AD
+  17          // TdsValueList[]±í¸ñ   : TDSÖµ±í
+  18          // AdcValueList_TDS[]ÓëTdsValueList[]Ò»Ò»¶ÔÓ¦
+  19          code const uint16_t AdcValueList_TDS[] =  \
+  20          {
+  21            0,    5,    11,    15,    17,    30,    46,    62,    76,    97,   
+  22          110,  125,   137,   148,   163,   174,   184,   196,   206,   219,
+  23          229,  245,   266,   284,   296,   306,   343,   360,   396,   441,
+  24          471,  488,   513,   542,   568,   603,   624,   653,   689,   724,
+  25          756,  799,   805,   816
+  26          };
+  27          
+  28          code const uint16_t TdsValueList[] =    \
+  29          {
+  30             0,   2,     4,     5,     6,    11,    16,    22,    28,    36,
+  31            42,  49,    54,    59,    66,    71,    78,    84,    90,    98,
+  32           104, 113,   126,   140,   148,   162,   187,   202,   250,   292,
+  33           331, 355,   398,   455,   524,   611,   672,   779,   957,  1170,
+  34          1466,2052,  2175,  2359
+  35          };
+  36          
+  37          // ***************************************************************************
+  38          // ÎÂ¶È²¹³¥ÏµÊý±í,ÎÂ¶Èµ¥Î»:1¡æ,ÒÔÏÂ±í¸ñ´æ·Å0-59¡æµÄÏµÊý
+  39          code const uint8_t TemperatureCompensateRate[] =  \
+  40          {
+  41          //+0    +1      +2      +3      +4      +5      +6      +7      +8      +9
+  42            176,  175,    170,    165,    160,    156,    152,    148,    144,    140,  //+0
+  43            137,  134,    131,    128,    125,    122,    120,    117,    114,    112,  //+10
+  44            110,  108,    105,    103,    101,     99,     98,     96,     94,     92,   //+20
+  45             91,   89,     87,     86,     84,     83,     82,     80,     79,     78,   //+30
+  46             77,   75,     74,     73,     72,     71,     70,     69,     68,     67,   //+40
+  47             66,   65,     64,     63,     62,     61,     60,     60,     59,     58   //+50
+  48          };
+  49          
+  50          // ***************************************************************************
+  51          // NTCÎÂ¶È±í
+  52          code const uint16_t NTC_ResList[] =   \
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 2   
+
+  53          {
+  54          //+0    +1      +2      +3      +4      +5      +6      +7      +8      +9
+  55          28050,  26846,  25700,  24610,  23573,  22585,  21644,  20747,  19893,  19079,  //+0
+  56          18303,  17562,  16856,  16182,  15539,  14925,  14339,  13779,  13243,  12732,  //+10
+  57          12243,  11776,  11329,  10901,  10492,  10100,  9732,   9380,   9042,   8719,   //+20
+  58          8408,   8111,   7825,   7551,   7288,   7035,   6793,   6560,   6336,   6122,   //+30
+  59          5915,   5717,   5526,   5343,   5166,   4996,   4833,   4676,   4525,   4379,   //+40
+  60          4239,   4104,   3974,   3849,   3728,   3612,   3500,   3392,   3288,   3187,   //+50
+  61          3090,   2997,   2907,   2820,   2736,   2654,   2576,   2500,   2427,   2357,   //+60
+  62          2289,   2223,   2159,   2097,   2038,   1980,   1925,   1871,   1819,   1769,   //+70
+  63          1720,   1673,   1627,   1583,   1540,   1498,   1458,   1419,   1382,   1345,   //+80
+  64          1310,   1276,   1242,   1210,   1179,   1149,   1119,   1091,   1063,   1036    //+90
+  65          };
+  66          
+  67          /*-----------------TDS¹ÊÕÏ×´Ì¬Öµ------------------------*/
+  68          enum{
+  69            c_tdsouterr = 0x01,                  //½øË®TDS¹ÊÕÏ
+  70            c_tdsinerr = 0x10                    //³öË®TDS¹ÊÕÏ
+  71          };
+  72          
+  73          
+  74          #define REF_RESISTANCE                 10000      // 10Kµç×è
+  75          /***************************************************************************
+  76          *             ______           ________
+  77          *  VDD |-----|______|---------|________|----|GND
+  78          *            REF = 10K    |      NTC
+  79          *            NTC_AD-------|
+  80          
+  81          *     RNTC/(REF+RNTC) = NTC_AD/1024;
+  82          *     RNTC = REF * NTC_AD / (1024-NTC_AD);
+  83          /*********************************************************************************/
+  84          
+  85          /*------------Private define-----------------------------*/
+  86          
+  87          /*------------NCTµÄADÖµÏÞÖÆ------------------------------*/
+  88          #define NTC_ADC_MAX                     950
+  89          #define NTC_ADC_MIN                     230
+  90          
+  91          /*tdsµÄ¶ÏÂ·ºÍ¶ÌÂ··§Öµ*/
+  92          #define TDS_ADC_BREAK                   1        //¶Ï¿ªµÄTDSµÄADCÖµ£¬Êµ¼ÊÊÇ0
+  93          #define TDS_ADC_SHORT                   (816+20) //¶ÌÂ·µÄTDSµÄADCÖµ£¨TDSµÄADC±íµÄ×îºóÒ»Ïî£©£¬Êµ¼ÊÊÇ949
+  94          
+  95          ///*------------½øË®ºÍ³öË®TDS¶¨Òå-----------------*/
+  96          //#define TDS_IN_NUM                      0
+  97          //#define TDS_OUT_NUM                     1
+  98          
+  99          /*------------TDSÐ£×¼²ÎÊýÖµ------------------------------*/
+ 100          #define c_TDSREF          (2100)        // Ä¬ÈÏÐ£×¼²ÎÊýÖµ
+ 101          #define c_TDSREF_MaxLimit (2000 + 500)  // Ð£×¼²ÎÊýÉèÖÃµÄ×î´óÖµ
+ 102          #define c_TDSREF_MinLimit (2000 - 500)  // Ð£×¼²ÎÊýÉèÖÃµÄ×îÐ¡Öµ
+ 103          
+ 104          #define TDSDEAL_TIMEBASE_MS  (4)                  //4MSÊ±»ú 
+ 105          /*----------Private Variable-----------------------------*/
+ 106          static xdata uint16_t s_TDSRef_IN = c_TDSREF; //½øË®TDSÖµÐ£×¼²ÎÊý
+ 107          static xdata uint16_t s_TDSRef_OUT = c_TDSREF;//³öË®TDSÖµÐ£×¼²ÎÊý
+ 108          xdata TDS_Param_t s_TDS_Param[2];             //TDS·µ»ØµÄ²ÎÊý
+ 109          xdata TDS_Param_t s_TDS_Param_buf[2];         //TDS·µ»ØµÄ²ÎÊý»º´æ
+ 110          static xdata uint8_t s_tds_statues = 0;       //·µ»ØTDS¹ÊÕÏ×´Ì¬
+ 111          
+ 112          static xdata uint16_t s_tds_adc_buf = 0;      //ÔÝ´ætdsµÄADCÖµ
+ 113          /*----------Private Function-----------------------------*/
+ 114          uint8_t ADCConverTemperature_fun(uint16_t ADC_Value,uint8_t const channel);
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 3   
+
+ 115          void TemperatureCompensateForTds_fun(uint16_t *de_Temper,uint16_t *de_TDS);
+ 116          uint16_t GetTdsForAdcValue(uint16_t ADC_Value);
+ 117          /*
+ 118          *@description:Ð´ÈëTDSµÄÐ£×¼²ÎÊýÖµ
+ 119          *@param:channel
+ 120                  0:´ú±í½øË®Í¨µÀ
+ 121                  1:´ú±í³öË®Í¨µÀ       
+ 122          *@param:CheckValue
+ 123                  Ð´ÈëµÄÐ£×¼Öµ
+ 124          *@return:none
+ 125          };
+ 126          */
+ 127          void Write_TDS_CheckValue(uint8_t channel, uint16_t CheckValue)
+ 128          {
+ 129   1        if (channel == 1){
+ 130   2            if ((CheckValue < c_TDSREF_MinLimit) || \
+ 131   3               (CheckValue > c_TDSREF_MaxLimit)){
+ 132   3                    s_TDSRef_OUT = c_TDSREF;
+ 133   3            }
+ 134   2            else {
+ 135   3                    s_TDSRef_OUT = CheckValue;
+ 136   3            }         
+ 137   2        }
+ 138   1        else {
+ 139   2                if ((CheckValue < c_TDSREF_MinLimit) || \
+ 140   3               (CheckValue > c_TDSREF_MaxLimit)){
+ 141   3                      s_TDSRef_IN = c_TDSREF;
+ 142   3                }
+ 143   2               else {
+ 144   3                      s_TDSRef_IN = CheckValue;
+ 145   3                } 
+ 146   2        }   
+ 147   1      }
+ 148          
+ 149          /*
+ 150          *@description:¶Á³öTDSµÄÐ£×¼²ÎÊýÖµ
+ 151          *@param:channel 
+ 152                  0:´ú±í½øË®Í¨µÀ
+ 153                  1:´ú±í³öË®Í¨µÀ
+ 154          *@return:·µ»ØÐ£×¼²ÎÊýÖµ
+ 155          };
+ 156          */
+ 157          uint16_t Get_TDS_CheckValue(uint8_t channel)
+ 158          {
+ 159   1        if (channel == 1){
+ 160   2          return s_TDSRef_OUT;
+ 161   2        }
+ 162   1        else {
+ 163   2          return s_TDSRef_IN;
+ 164   2        }   
+ 165   1      }
+ 166          
+ 167          /*
+ 168          *@description:·µ»ØTDSÖµµÄ×´Ì¬
+ 169          *@param:none
+ 170          *@return:TDSÄ£¿éµÄ×´Ì¬£¬ÓÃÓÚÍâ²¿ÅÐ¶ÏTDSÊÇ·ñ¹ÊÕÏ
+ 171                  typedef enum
+ 172                  {
+ 173                    NORMAL  =  0x00U,   
+ 174                    FAULT   =  0x01U    
+ 175                  }TDS_FaultStatus_t;
+ 176          */
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 4   
+
+ 177          TDS_FaultStatus_t Get_TDS_Statues(uint8_t channel)
+ 178          {
+ 179   1        if (channel == 1){
+ 180   2          if (s_tds_statues & c_tdsouterr){
+ 181   3            return FAULT;
+ 182   3          }
+ 183   2          else {
+ 184   3            return NORMAL;
+ 185   3          }     
+ 186   2        }
+ 187   1        else {
+ 188   2          if (s_tds_statues & c_tdsinerr){
+ 189   3            return FAULT;     
+ 190   3          }
+ 191   2          else {
+ 192   3            return NORMAL;
+ 193   3          }
+ 194   2        }
+ 195   1      }
+ 196          
+ 197          /*
+ 198          *@description:·µ»ØTDSµÄ¸÷¸ö²ÎÊýÖµ,½øË®ºÍ³öË®TDSÖµ£¬½øË®ºÍ³öË®ÎÂ¶ÈÖµ
+ 199          *@param:channel 
+ 200                  0:´ú±í½øË®Í¨µÀ
+ 201                  1:´ú±í³öË®Í¨µÀ
+ 202          *@return:ÐèÒªµÄTDS²ÎÊýÖµ
+ 203          */
+ 204          TDS_Param_t Get_TDS_Parameters (uint8_t channel)
+ 205          {
+ 206   1         if (channel == 1){
+ 207   2          if (s_tds_statues & c_tdsouterr){
+ 208   3            s_TDS_Param[1].Temperature = 25;
+ 209   3          }   
+ 210   2        }
+ 211   1        else {
+ 212   2          if (s_tds_statues & c_tdsinerr){
+ 213   3            s_TDS_Param[0].Temperature = 25;      
+ 214   3          }
+ 215   2         }
+ 216   1        return s_TDS_Param[channel];
+ 217   1      }
+ 218          
+ 219          /*
+ 220          *@description:TDSÖµµÄ´¦Àíº¯Êý
+ 221          *@param:
+ 222          *@return:
+ 223          };
+ 224          */
+ 225          void TDS_Capture_Mainloop(void)
+ 226          {
+ 227   1        uint32_t tds_AdcValue;
+ 228   1        uint16_t de_TDSTemp;
+ 229   1        uint16_t de_temperatureADC;
+ 230   1      //  if (TimeDly_ms(&s_TDSDeal_TimeDly,TDSDEAL_TIMEBASE_MS) == 1){
+ 231   1      // ***************************************************************************
+ 232   1      // ADÖµ»»Ëã³É¶ÔÓ¦µÄÎÂ¶ÈÖµ
+ 233   1          de_temperatureADC = Get_Temperature_10bitAD(1);
+ 234   1          s_tds_statues = 0;
+ 235   1          s_tds_statues |= ADCConverTemperature_fun(de_temperatureADC,1);
+ 236   1          de_TDSTemp = s_TDS_Param_buf[1].Temperature / 10;
+ 237   1          s_TDS_Param[1].Temperature = (uint8_t)de_TDSTemp;
+ 238   1      #ifdef TDS_IN_EN 
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 5   
+
+ 239   1          de_temperatureADC = Get_Temperature_10bitAD(0); 
+ 240   1          s_tds_statues |= ADCConverTemperature_fun(de_temperatureADC,0);
+ 241   1          de_TDSTemp = s_TDS_Param_buf[0].Temperature / 10;
+ 242   1          s_TDS_Param[0].Temperature = (uint8_t)de_TDSTemp;
+ 243   1      #endif
+ 244   1      // ***************************************************************************
+ 245   1      // TDSÖµ´¦Àí  
+ 246   1          s_TDS_Param_buf[1].TDS_Value = Get_TDS_10bitAD_20us(1); 
+ 247   1          s_tds_adc_buf = s_TDS_Param_buf[1].TDS_Value;
+ 248   1      
+ 249   1          tds_AdcValue = (uint32_t)s_TDS_Param_buf[1].TDS_Value * s_TDSRef_OUT / 2000; 
+ 250   1          
+ 251   1          de_TDSTemp = (uint32_t)tds_AdcValue;
+ 252   1          
+ 253   1          if (!(s_tds_statues & c_tdsouterr)){
+ 254   2            s_TDS_Param_buf[1].TDS_Value = GetTdsForAdcValue(de_TDSTemp); // ½«ADÖµ×ª»¯³ÉTDSÖµ(Î´½øÐÐÎÂ¶ÈÐ£×¼)     
+             -      
+ 255   2            TemperatureCompensateForTds_fun(&s_TDS_Param_buf[1].Temperature,&s_TDS_Param_buf[1].TDS_Value); // TDSÎ
+             -Â¶È²¹³¥
+ 256   2            s_TDS_Param[1].TDS_Value = s_TDS_Param_buf[1].TDS_Value;
+ 257   2          }
+ 258   1      //    if (g_TDSErrChk_en & C_TDSOUT_ERREN)
+ 259   1      //    {//Ò»¶¨ÒªÔÚÖÆË®×´Ì¬ÏÂ¼ì²â£¬²»È»ÉÏµç»áÎó±¨
+ 260   1      //      /*tds¶ÌÂ·ºÍ¶ÌÂ·µÄÅÐ¶Ï*/
+ 261   1      //      if((s_tds_adc_buf <= TDS_ADC_BREAK) || (s_tds_adc_buf >= TDS_ADC_SHORT))
+ 262   1      //      {//´¿Ë®TDS¹ÊÕÏ
+ 263   1      //        s_tds_statues |= c_tdsouterr;
+ 264   1      //      } 
+ 265   1      //      g_TDSErrChk_en &= ~C_TDSOUT_ERREN;      
+ 266   1      //    }
+ 267   1          
+ 268   1      #ifdef TDS_IN_EN    
+ 269   1          s_TDS_Param_buf[0].TDS_Value = Get_TDS_10bitAD_20us(0); 
+ 270   1          s_tds_adc_buf = s_TDS_Param_buf[0].TDS_Value;
+ 271   1          
+ 272   1          tds_AdcValue = (uint32_t)s_TDS_Param_buf[0].TDS_Value * s_TDSRef_IN / 2000; 
+ 273   1          
+ 274   1          de_TDSTemp = (uint32_t)tds_AdcValue;
+ 275   1          
+ 276   1          if (!(s_tds_statues & c_tdsinerr)){
+ 277   2            s_TDS_Param_buf[0].TDS_Value = GetTdsForAdcValue(de_TDSTemp); // ½«ADÖµ×ª»¯³ÉTDSÖµ(Î´½øÐÐÎÂ¶ÈÐ£×¼)     
+             -      
+ 278   2            TemperatureCompensateForTds_fun(&s_TDS_Param_buf[0].Temperature,&s_TDS_Param_buf[0].TDS_Value); // TDSÎ
+             -Â¶È²¹³¥
+ 279   2            s_TDS_Param[0].TDS_Value = s_TDS_Param_buf[0].TDS_Value;
+ 280   2          }
+ 281   1          
+ 282   1      //    if (g_TDSErrChk_en & C_TDSIN_ERREN)
+ 283   1      //    {//Ò»¶¨ÒªÔÚÖÆË®×´Ì¬ÏÂ¼ì²â£¬²»È»ÉÏµç»áÎó±¨
+ 284   1      //      /*tds¶ÌÂ·ºÍ¶ÌÂ·µÄÅÐ¶Ï*/
+ 285   1      //      if((s_tds_adc_buf <= TDS_ADC_BREAK) || (s_tds_adc_buf >= TDS_ADC_SHORT))
+ 286   1      //      {//Ô­Ë®TDS¹ÊÕÏ
+ 287   1      //        s_tds_statues |= c_tdsinerr;
+ 288   1      //      }
+ 289   1      //      g_TDSErrChk_en &= ~C_TDSIN_ERREN;     
+ 290   1      //    }     
+ 291   1      #endif  
+ 292   1      //  }
+ 293   1      }
+ 294          
+ 295          /*
+ 296          *@description:ÎÂ¶ÈµÄADÖµ×ª»¯ÎªÎÂ¶ÈÖµ
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 6   
+
+ 297          *@param:ADC_Value ÎÂ¶ÈµÄADÖµ
+ 298          *@param:channel
+ 299                  0:½øË®µÄÎÂ¶ÈADÖµ
+ 300                  1:³öË®µÄÎÂ¶ÈADÖµ
+ 301          *@return:TDSÖµµÄ¹ÊÕÏ×´Ì¬
+ 302          };
+ 303          */
+ 304          uint8_t ADCConverTemperature_fun(uint16_t ADC_Value,uint8_t const channel)
+ 305          {
+ 306   1          uint8_t xAxis = 0;
+ 307   1          uint8_t yAxis = 0;
+ 308   1          uint8_t zAxis = 0;
+ 309   1          uint32_t Res = 0;
+ 310   1          uint32_t Temp = 0;
+ 311   1          uint16_t *pNTC_Res;
+ 312   1        
+ 313   1          if ((ADC_Value < NTC_ADC_MIN) || (ADC_Value > NTC_ADC_MAX))
+ 314   1          {
+ 315   2             if (channel == 1){
+ 316   3               return 0x01;
+ 317   3             }
+ 318   2             else {
+ 319   3               return 0x10;
+ 320   3             }
+ 321   2          }
+ 322   1          
+ 323   1          Temp = (uint32_t)REF_RESISTANCE * ADC_Value / (1024-ADC_Value);
+ 324   1          
+ 325   1          /*---------------------¶ÌÂ·»ò¶ÏÂ·ÅÐ¶¨------------------*/
+ 326   1          if ((Temp > NTC_ResList[0]) || (Temp < NTC_ResList[99]))
+ 327   1          {
+ 328   2            if (channel == 1){
+ 329   3              return 0x01;
+ 330   3            }
+ 331   2            else {
+ 332   3              return 0x10;
+ 333   3            }
+ 334   2          }
+ 335   1          Res = (uint16_t)Temp;
+ 336   1          
+ 337   1          /*----------²éÑ¯µç×èÖµËùÔÚµÄÇø¼ä----------------------*/
+ 338   1          pNTC_Res = (uint16_t *)&NTC_ResList[0];
+ 339   1          for (; xAxis<9; xAxis++)
+ 340   1          {
+ 341   2              if ((Res <= pNTC_Res[0]) && (Res > pNTC_Res[10]))
+ 342   2              {
+ 343   3                  break;
+ 344   3              }
+ 345   2              pNTC_Res += 10;
+ 346   2          }
+ 347   1          
+ 348   1          for (; yAxis<9; yAxis++)
+ 349   1          {
+ 350   2              if ((Res <= pNTC_Res[0]) && (Res > pNTC_Res[1]))
+ 351   2              {
+ 352   3                  break;
+ 353   3              }
+ 354   2              pNTC_Res++;
+ 355   2          }
+ 356   1          
+ 357   1          /*---------ÔÚ¶ÔÓ¦Çø¼äÄÚ10µÈ·Ö»ñÈ¡½ÏÎª¾«È·µÄ¿Ì¶È-------*/
+ 358   1          Res = pNTC_Res[0] - Res;
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 7   
+
+ 359   1          zAxis = Res * 10 / (pNTC_Res[0] - pNTC_Res[1]);
+ 360   1         
+ 361   1          
+ 362   1          s_TDS_Param_buf[channel].Temperature = xAxis * 100 + yAxis * 10 + zAxis;
+ 363   1      
+ 364   1          
+ 365   1          return 0;   
+ 366   1      }
+ 367          
+ 368          
+ 369          /*
+ 370          *@description:TDSµÄADÖµ×ª»¯ÎªTDSÖµ
+ 371          *@param:ADC_Value
+ 372          *@return:TDSÖµ£¬Î´¾­¹ýÐ£×¼µÄ
+ 373          };
+ 374          */
+ 375          static uint16_t GetTdsForAdcValue(uint16_t ADC_Value)
+ 376          {
+ 377   1          static uint8_t const amount = sizeof(AdcValueList_TDS)/2;
+ 378   1      
+ 379   1          uint16_t TDS_Dif;
+ 380   1          uint8_t Index;
+ 381   1          uint8_t lastIndex = 0;
+ 382   1      
+ 383   1          for (Index=0; Index<amount; Index++)
+ 384   1          {
+ 385   2              if (ADC_Value <= AdcValueList_TDS[Index])
+ 386   2              {
+ 387   3                  break;
+ 388   3              }
+ 389   2          }
+ 390   1      
+ 391   1          if ((Index==amount) || (Index == 0))
+ 392   1          {
+ 393   2              if (Index != 0)
+ 394   2              {
+ 395   3                  Index = amount-1;
+ 396   3              }
+ 397   2              return(TdsValueList[Index]);
+ 398   2          }
+ 399   1          else
+ 400   1          {
+ 401   2              lastIndex = Index - 1;
+ 402   2              TDS_Dif = (ADC_Value - AdcValueList_TDS[lastIndex])          \
+ 403   2                          * (TdsValueList[Index] - TdsValueList[lastIndex]) \
+ 404   2                          / (AdcValueList_TDS[Index] - AdcValueList_TDS[lastIndex]);
+ 405   2      
+ 406   2              return (TdsValueList[lastIndex] + TDS_Dif);
+ 407   2          }
+ 408   1      }
+ 409          
+ 410          /*
+ 411          *@description:TDSÖµÎÂ¶È²¹³¥
+ 412          *@param:ÎÂ¶ÈÖµ£¬TDSÖµ
+ 413          *@return:ÎÂ¶È²¹³¥ºóµÄTDSÖµ£¬Î´¾­¹ýÐ£×¼µÄ
+ 414          };
+ 415          */
+ 416          static void TemperatureCompensateForTds_fun(uint16_t *de_Temper,uint16_t *de_TDS)
+ 417          {
+ 418   1          uint32_t tmp;
+ 419   1          uint8_t factor;
+ 420   1      
+C51 COMPILER V9.54   APP_TDS_CAPTURE                                                       08/01/2024 11:26:09 PAGE 8   
+
+ 421   1          if (*de_Temper >= 590)        // Èç¹ûÎÂ¶È´óÓÚ59¡æ,Ôò°´59µÄÏµÊý
+ 422   1          {
+ 423   2              factor = TemperatureCompensateRate[59];
+ 424   2          }
+ 425   1          else
+ 426   1          {
+ 427   2              factor = TemperatureCompensateRate[*de_Temper/10];
+ 428   2          }
+ 429   1      
+ 430   1          tmp = (uint32_t)*de_TDS * factor / 100;
+ 431   1          *de_TDS = tmp;
+ 432   1      }
+ 433          
+ 434          
+ 435          
+ 436          
+ 437          
+ 438          
+ 439          
+ 440          
+ 441          
+ 442          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1296    ----
+   CONSTANT SIZE    =    436    ----
+   XDATA SIZE       =     23    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      1      35
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

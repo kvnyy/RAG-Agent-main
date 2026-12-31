@@ -1,0 +1,142 @@
+C51 COMPILER V9.54   API_TAP                                                               05/19/2023 09:49:02 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_TAP
+OBJECT MODULE PLACED IN .\Objects\api_tap.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_tap.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Libra
+                    -ries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librar
+                    -ies\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_tap.lst) TABS(2) OBJECT(.\Objects\api_tap.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: api_tap.c
+   4          Author: 
+   5          Version: V00
+   6          Description:龙头灯驱动,总共有2种龙头驱动，一种是带霍尔的龙头，一种是JD-41龙头
+   7          2种龙头共用一个电路
+   8          Others:
+   9          Log:20201130 初版
+  10          *************************************************/
+  11          /*include---------------------------------------*/
+  12          #include "..\USER_HALL\inc\api_tap.h"
+  13          #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  14          /*define----------------------------------------*/
+  15          #define C_HALLFILTER  (100/5)                //霍尔开关消抖时间，5ms时基
+  16          
+  17          /*globle variable-------------------------------*/
+  18          xdata uint8_t g_tapled_dis = C_TAPLED_NONE;  //龙头灯显示颜色
+  19          
+  20          /*private variable------------------------------*/
+  21          static xdata uint8_t s_HallFilter_High = 0; //高电平滤波
+  22          static xdata uint8_t s_HallFilter_Low = 0;  //低电平滤波
+  23          /*function--------------------------------------*/
+  24          /*jd-41的龙头驱动的龙头驱动*/
+  25          //==============================================================================//
+  26          /*
+  27          *@Function  : TapJd_41_led_drv
+  28          *@Description :JD-41龙头灯驱动
+  29          *@param in  : 
+  30          *@param   : 
+  31          *@return  : 
+  32          */
+  33          //==============================================================================//
+  34          void TapJd_41_led_drv(void)
+  35          {
+  36   1        if (g_tapled_dis == C_TAPLED_Y)
+  37   1        {//净水TDS值超标时
+  38   2          P_TAP_Y_ON;
+  39   2          P_TAP_W_HALL_OFF;
+  40   2        }
+  41   1        else
+  42   1        {//净水TDS合格时
+  43   2          P_TAP_Y_ON;
+  44   2          P_TAP_W_HALL_ON;
+  45   2          P_SW1_Y_ON;   
+  46   2        }   
+  47   1      }
+  48          
+  49          
+  50          /*带霍尔的龙头驱动*/
+  51          //==============================================================================//
+  52          /*
+  53          *@Function  : TapHall_check_mainloop
+C51 COMPILER V9.54   API_TAP                                                               05/19/2023 09:49:02 PAGE 2   
+
+  54          *@Description :霍尔信号检测 
+  55          *@param in  : 
+  56          *@param   : 
+  57          *@return  : 
+  58          */
+  59          //==============================================================================//
+  60          void TapHall_check_mainloop(void)
+  61          {
+  62   1        /*信号改为输入，因为是跟jd-41龙头的输出脚共用*/
+  63   1        P_TAP_W_HALL_IN;
+  64   1        /**/
+  65   1        if (P_TAP_W_HALL == 0){
+  66   2          /*霍尔开关低电平消抖*/
+  67   2          s_HallFilter_High = 0;
+  68   2          s_HallFilter_Low++;
+  69   2          if (s_HallFilter_Low > C_HALLFILTER){
+  70   3            s_HallFilter_Low = C_HALLFILTER;
+  71   3            g_State_SW |= WorkStateB0_TapHall;
+  72   3          }
+  73   2        }
+  74   1        else{
+  75   2          s_HallFilter_Low = 0;
+  76   2          s_HallFilter_High++;
+  77   2          if (s_HallFilter_High > C_HALLFILTER){
+  78   3            s_HallFilter_High = C_HALLFILTER;
+  79   3            g_State_SW &= ~WorkStateB0_TapHall;
+  80   3          }
+  81   2        } 
+  82   1      }
+  83          //==============================================================================//
+  84          /*
+  85          *@Function  : TapHall_led_drv
+  86          *@Description :带霍尔龙头灯驱动
+  87          *@param in  : 
+  88          *@param   : 
+  89          *@return  : 
+  90          */
+  91          //==============================================================================//
+  92          void TapHall_led_drv(void)
+  93          {
+  94   1        if (g_tapled_dis == C_TAPLED_Y)
+  95   1        {//
+  96   2          P_SW1_Y_ON;
+  97   2          P_SW2_W_OFF;
+  98   2        }
+  99   1        else if(g_tapled_dis == C_TAPLED_W)
+ 100   1        {
+ 101   2          P_SW2_W_ON;
+ 102   2          P_SW1_Y_OFF;
+ 103   2        }
+ 104   1        else
+ 105   1        {//熄灭，全部高给霍尔供电
+ 106   2          P_SW1_Y_ON;
+ 107   2          P_SW2_W_ON;
+ 108   2        }
+ 109   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    106    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      3    ----
+C51 COMPILER V9.54   API_TAP                                                               05/19/2023 09:49:02 PAGE 3   
+
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

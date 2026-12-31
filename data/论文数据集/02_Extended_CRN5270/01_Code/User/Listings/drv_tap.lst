@@ -1,0 +1,71 @@
+C51 COMPILER V9.54   DRV_TAP                                                               03/25/2024 09:28:15 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_TAP
+OBJECT MODULE PLACED IN .\Objects\drv_tap.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_tap.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Librari
+                    -es\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librarie
+                    -s\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_tap.lst) TABS(2) OBJECT(.\Objects\drv_tap.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: drv_tap.c
+   4          Author: 
+   5          Version: V00
+   6          Description:龙头信号口初始化
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include----------------------------------------*/
+  12          #include "..\MCU_DRV\inc\drv_tap.h"
+  13          
+  14          /*define----------------------------------------------------*/
+  15          /*龙头信号线*/ 
+  16          #define TAP_PH_PIN  (P_LED_TAP_B_BIT | P_LED_TAP_Y_BIT | P_LED_TAP_R_BIT)
+  17          /*function---------------------------------------*/
+  18          
+  19          /*Private function------------------------------*/
+  20          /**
+  21          *@ Description:龙头灯初始化
+  22          * @param req - none
+  23          * @param ind - none
+  24          * @return none
+  25          */
+  26          void tap_io_init(void)
+  27          { 
+  28   1        DATAH &= ~TAP_PH_PIN; //PH.预赋值.0xff 
+  29   1        TRISH &= ~TAP_PH_PIN; //GPIO->out (0-out,1-in)    
+  30   1      }
+  31          
+  32          
+  33          
+  34          
+  35          
+  36          
+  37          
+  38          
+  39          
+  40          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =      7    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+C51 COMPILER V9.54   DRV_TAP                                                               03/25/2024 09:28:15 PAGE 2   
+
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

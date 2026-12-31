@@ -1,0 +1,74 @@
+C51 COMPILER V9.54   PROJECT                                                               08/01/2024 11:26:06 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE PROJECT
+OBJECT MODULE PLACED IN .\Objects\Project.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE Project.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Libraries\BF7615CMXX_X
+                    -XXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Libraries\Peripherals\s
+                    -rc;..\User) DEBUG PRINT(.\Listings\Project.lst) TABS(2) OBJECT(.\Objects\Project.obj)
+
+line level    source
+
+   1          #include "Config.h"
+   2          /****************************************************************/
+   3          //参考范例：Project.c和Project.h
+   4          /****************************************************************/
+   5          bit IsTouch = 0;
+   6          uchar xdata Key_Data = 0x00;
+   7          
+   8          
+   9          /**
+  10          * @fn void Project(void)
+  11          * @brief 项目项目功能函数
+  12          * @param 无
+  13          * @retval 无
+  14          */
+  15          void Project(void)//范例
+  16          {
+  17   1        
+  18   1        #if SNS_NUM
+  19   1          if((keys_flag_l != 0) || (keys_flag_h != 0))
+  20   1          {
+  21   2              if(IsTouch == 0)
+  22   2              {
+  23   3                IsTouch = 1;
+  24   3                //按键处理
+  25   3                if(keys_flag_l == 0x00000001)
+  26   3                {
+  27   4                  Key_Data = 0x01;
+  28   4                }
+  29   3              }
+  30   2              
+  31   2          }
+  32   1          else
+  33   1          {
+  34   2            
+  35   2              if(IsTouch == 1)
+  36   2              {
+  37   3                IsTouch = 0;
+  38   3              }
+  39   2          }
+  40   1        #endif
+  41   1          
+  42   1        
+  43   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     92    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      1    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      1    ----
+C51 COMPILER V9.54   PROJECT                                                               08/01/2024 11:26:06 PAGE 2   
+
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

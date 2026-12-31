@@ -5,7 +5,7 @@ __pycache__/
 venv/
 .env
 # 本地语料与实验产物：忽略一切，仅保留 .gitkeep
-data/*
+
 !data/.gitkeep
 *.log
 .vscode/

@@ -1,0 +1,117 @@
+C51 COMPILER V9.54   API_FAUCETBUZZER_DRV                                                  08/01/2024 11:26:14 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_FAUCETBUZZER_DRV
+OBJECT MODULE PLACED IN .\Objects\api_faucetbuzzer_drv.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_faucetbuzzer_drv.c OMF2 OPTIMIZE(8,SPEED) BROWSE IN
+                    -CDIR(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\
+                    -inc;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_faucetbuzzer_drv.lst) TABS(2) OBJECT(.\Objects\api_
+                    -faucetbuzzer_drv.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: pwmbuzz_drv.c
+   4          Author: 
+   5          Version: V00
+   6          Description:蜂鸣器鸣叫驱动
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include-------------------------------------------------*/
+  12          #include "..\USER_HALL\inc\api_faucetbuzzer_drv.h"
+  13          #include "..\USER_HALL\inc\api_faucet_protocol.h"
+  14          
+  15          /*define--------------------------------------------------*/
+  16          
+  17          
+  18          /*private variable----------------------------------------*/
+  19          static xdata uint8_t s_faucetBuzz_Time_cnt = 0;  //蜂鸣器计时
+  20          static xdata uint8_t s_faucetBuzzCFG_OnTime = 0; //蜂鸣器响的时间，n*0.1S
+  21          static xdata uint8_t s_faucetBuzzCFG_OffTime = 0;//蜂鸣器不响的时间，n*0.1S
+  22          static xdata uint8_t s_faucetBuzzCFG_Cnt = 0;    //蜂鸣器响的次数 
+  23          
+  24          /*function------------------------------------------------*/
+  25          
+  26          /*
+  27          *@description:强制清除鸣叫的时间，以便于新的鸣叫参数能够被执行
+  28          */
+  29          void faucet_BuzzPar_Clr_fun(void)
+  30          {
+  31   1        s_faucetBuzzCFG_Cnt = 0;
+  32   1        //g_Buzzer_EN = 0;
+  33   1      }
+  34          
+  35          /*
+  36          *@description:蜂鸣器配置程序
+  37          *@param:beeon_t(0~255)  : 蜂鸣器鸣叫的时间 beeon_t*0.1S
+  38          *@param:beeoff_t(0~255) : 蜂鸣器停止的时间 beeoff_t*0.1S
+  39          *@param:bee_count(0~255): 蜂鸣器鸣叫的次数 
+  40          *@return:none
+  41          };
+  42          */
+  43          void faucet_BuzzConfig_fun(uint8_t beeon_t,uint8_t beeoff_t,uint8_t bee_count)
+  44          {
+  45   1        if (s_faucetBuzzCFG_Cnt){
+  46   2          return;
+  47   2        }
+  48   1        else{
+  49   2          s_faucetBuzzCFG_OnTime = beeon_t;
+  50   2          s_faucetBuzzCFG_OffTime = beeoff_t;
+  51   2          s_faucetBuzzCFG_Cnt = bee_count;
+  52   2        }
+C51 COMPILER V9.54   API_FAUCETBUZZER_DRV                                                  08/01/2024 11:26:14 PAGE 2   
+
+  53   1      }
+  54          
+  55          /*
+  56          *@description:蜂鸣器鸣叫驱动,在主函数里面循环
+  57          *@param:none
+  58          *@param:none
+  59          *@param:none
+  60          *@return:none
+  61          };
+  62          */
+  63          void faucetBuzz_100ms_Drv(void)
+  64          {
+  65   1        /*蜂鸣器鸣叫*/
+  66   1        if (s_faucetBuzzCFG_Cnt){
+  67   2          s_faucetBuzz_Time_cnt++;
+  68   2          if (s_faucetBuzz_Time_cnt > (s_faucetBuzzCFG_OnTime + s_faucetBuzzCFG_OffTime)){
+  69   3            s_faucetBuzz_Time_cnt = 0;
+  70   3            s_faucetBuzzCFG_Cnt--;        
+  71   3          }
+  72   2          else if (s_faucetBuzz_Time_cnt <= s_faucetBuzzCFG_OnTime)
+  73   2          {     
+  74   3            g_Buzzer_EN = 1;
+  75   3          }
+  76   2          else
+  77   2          {
+  78   3            g_Buzzer_EN = 0;
+  79   3          }
+  80   2        }
+  81   1      }
+  82          
+  83          
+  84          
+  85          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     95    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      4    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

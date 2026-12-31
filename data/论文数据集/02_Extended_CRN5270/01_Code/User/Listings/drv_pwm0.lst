@@ -1,0 +1,190 @@
+C51 COMPILER V9.54   DRV_PWM0                                                              05/19/2023 09:49:03 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_PWM0
+OBJECT MODULE PLACED IN .\Objects\drv_pwm0.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_pwm0.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Librar
+                    -ies\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librari
+                    -es\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_pwm0.lst) TABS(2) OBJECT(.\Objects\drv_pwm0.obj)
+
+line level    source
+
+   1          /**************************************************************************
+   2          Copyright : Chipsun CO.,Ltd 2020
+   3          File name : drv_pwm0.c
+   4          Author    : 
+   5          Version   : V0.1
+   6          Created Date  ：2021/02/03
+   7          Function  : PWM2初始化
+   8          Description : 预置2.7KHz频率.
+   9          ***************************************************************************/
+  10          
+  11          /*include---------------------------------------------------*/
+  12          #include "..\MCU_DRV\inc\drv_pwm0.h"
+  13          #include "MCU_Init.h"
+  14          /*----------------------------------------------------------*/
+  15          
+  16          /*define----------------------------------------------------*/
+  17          /*蜂鸣器电源控制*/
+  18          #define BZVCC_PB_PIN  (P_BZ_VCC_BIT) 
+  19          
+  20          /*Private Variable------------------------------------------*/
+  21          static xdata uint16_t s_PWM0_HighLevel_Set = 0x0000;    //pwm0.高电平控制寄存器.设置值
+  22          static xdata uint16_t s_PWM0_LowLevel_Set = 0x0000;     //pwm0.低电平控制寄存器.设置值
+  23          
+  24          /*Function declare------------------------------------------*/
+  25          void bz_vcc_io_init(void);
+  26          void PWM0_Init(void);
+  27          /*Function--------------------------------------------------*/
+  28          /*----------Start of program code----------*/
+  29          
+  30          /**
+  31          *@ Description:蜂鸣器MCU初始化
+  32          * @param req - none
+  33          * @param ind - none
+  34          * @return none
+  35          */
+  36          void BZ_mcu_Init(void)
+  37          {
+  38   1        bz_vcc_io_init();
+  39   1        PWM0_Init();
+  40   1      }
+  41          
+  42          /**
+  43          *@ Description:蜂鸣器电源口初始化
+  44          * @param req - none
+  45          * @param ind - none
+  46          * @return none
+  47          */
+  48          void bz_vcc_io_init(void)
+  49          {
+  50   1        DATAB &= ~BZVCC_PB_PIN; //PB.预赋值.0xff 
+  51   1        TRISB &= ~BZVCC_PB_PIN; //GPIO->out (0-out,1-in)  
+  52   1      }
+  53          
+C51 COMPILER V9.54   DRV_PWM0                                                              05/19/2023 09:49:03 PAGE 2   
+
+  54          //==============================================================================//
+  55          /*
+  56          *@Function  : PWM3_Init
+  57          *@Description : PWM3初始化,包括对应的IO口初始化
+  58          *@param in  : none
+  59          *@param   : none
+  60          *@return  : none
+  61          */
+  62          //==============================================================================//
+  63          //#pragma message "编译，void PWM1_Init(void)函数"
+  64          void PWM0_Init(void)
+  65          {
+  66   1        /*------PWM0A.set------*/
+  67   1      //  BUS2_REG_SET(0x33,0x01);    //选择.PWM0A
+  68   1      //  TRISB &= ~0x10;  //设置为IO输出.PB4
+  69   1      
+  70   1        /*------PWM0B.set------*/
+  71   1        BUS2_REG_SET(0x33,0x02);    //选择.PWM0B
+  72   1        TRISB &= ~0x40;  //设置为IO输出.PB6
+  73   1      
+  74   1        /*------PWM0C.set------*/
+  75   1      //  BUS2_REG_SET(0x33,0x04);    //选择.PWM0C
+  76   1      //  TRISC &= ~0x04;  //设置为IO输出.PC2
+  77   1        
+  78   1        /*------PWM0D.set------*/
+  79   1      //  BUS2_REG_SET(0x59,0x01);    //选择.PWM0D
+  80   1      //  TRISC &= ~0x02;  //设置为IO输出.PC1 
+  81   1        
+  82   1        /*------PWM0E.set------*/
+  83   1      //  BUS2_REG_SET(0x59,0x02);    //选择.PWM0E
+  84   1      //  TRISC &= ~0x01;  //设置为IO输出.PC0
+  85   1        
+  86   1        PWM0_Set(PWM0_FREQ_SET,50);       //1K,0%
+  87   1        REG_ADDR = 0;
+  88   1      }
+  89          //------------------------------------------------------------------------------//
+  90          /*
+  91          *@Function  : PWM0_Set
+  92          *@Description : PWM0参数设置
+  93          *@param in  : pwm_fre,pwm_ratio
+  94          *@param   : [pwm_fre]:频率(Hz);[pwm_ratio]-占空比(%):(0-100)
+  95          *@param   : [pwm_fre,pwm_duty]-[4000-110]-[4K,100%];[pwm_fre,pwm_duty]-[2000-50]-[2K,50%]
+  96          *@return  : none
+  97          */
+  98          //------------------------------------------------------------------------------//
+  99          void PWM0_Set(uint32_t pwm_fre,uint8_t pwm_ratio)
+ 100          {
+ 101   1        uint16_t xdata pwm_h = 0x00;
+ 102   1        uint16_t xdata pwm_l = 0x00;
+ 103   1        uint32_t xdata pwm_h_l = ((SYS_CLK_FRE*1000000*1.0) / (pwm_fre*1.0));
+ 104   1      
+ 105   1        if (pwm_ratio > 100)
+ 106   1        {
+ 107   2          pwm_h = (uint16_t)pwm_h_l;
+ 108   2          pwm_l = 0;
+ 109   2        }
+ 110   1        else
+ 111   1        {
+ 112   2          pwm_h = (uint16_t)((pwm_h_l * pwm_ratio) / 100);  //(ratio)%
+ 113   2          pwm_l = pwm_h_l - (uint32_t)pwm_h;
+ 114   2        }
+ 115   1        
+C51 COMPILER V9.54   DRV_PWM0                                                              05/19/2023 09:49:03 PAGE 3   
+
+ 116   1        PWM0_L_L = 0;
+ 117   1        PWM0_L_H = 0;
+ 118   1        PWM0_H_L = 0;
+ 119   1        PWM0_H_H = 0;
+ 120   1        s_PWM0_LowLevel_Set = pwm_l;   //保存.PWM.低电平.设置值
+ 121   1        s_PWM0_HighLevel_Set = pwm_h;  //pwm0.低电平控制寄存器.设置值 
+ 122   1      }
+ 123          
+ 124          //==============================================================================//
+ 125          /*
+ 126          *@Function  : PWM0_On
+ 127          *@Description : PWM0打开
+ 128          *@param in  : none
+ 129          *@param   : none
+ 130          *@return  : none
+ 131          */
+ 132          //==============================================================================//
+ 133          void PWM0_On(void)
+ 134          {
+ 135   1        PWM0_L_L = (uint8_t)(s_PWM0_LowLevel_Set);
+ 136   1        PWM0_L_H = (uint8_t)(s_PWM0_LowLevel_Set >> 8);
+ 137   1        PWM0_H_L = (uint8_t)(s_PWM0_HighLevel_Set);
+ 138   1        PWM0_H_H = (uint8_t)(s_PWM0_HighLevel_Set >> 8);  
+ 139   1      }
+ 140          
+ 141          //==============================================================================//
+ 142          /*
+ 143          *@Function  : PWM3_Off
+ 144          *@Description : PWM3关闭
+ 145          *@param in  : none
+ 146          *@param   : none
+ 147          *@return  : none
+ 148          */
+ 149          //==============================================================================//
+ 150          void PWM0_Off(void)
+ 151          {
+ 152   1        PWM0_L_L = 0;
+ 153   1        PWM0_L_H = 0;
+ 154   1        PWM0_H_L = 0;
+ 155   1        PWM0_H_H = 0; 
+ 156   1      }
+ 157          /*----------End of program code----------*/
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    251    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      4       8
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----       5
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

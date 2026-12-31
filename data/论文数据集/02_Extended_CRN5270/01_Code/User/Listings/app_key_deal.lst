@@ -1,0 +1,545 @@
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_KEY_DEAL
+OBJECT MODULE PLACED IN .\Objects\app_key_deal.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_key_deal.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\L
+                    -ibraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Li
+                    -braries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_key_deal.lst) TABS(2) OBJECT(.\Objects\app_key_deal.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: key_operator.c
+   4          Author: 
+   5          Version: V00
+   6          Description:按键处理函数
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*Include----------------------------------------*/
+  12          #include "..\USER_HALL\inc\time_base.h"
+  13          #include "..\USER_HALL\inc\api_pwmbuzz_drv.h"
+  14          #include "..\USER_APP\inc\app_key_deal.h"
+  15          #include "..\USER_APP\inc\app_work_statues.h"
+  16          #include "..\USER_APP\inc\app_filter_deal.h"
+  17          #include "..\USER_HALL\inc\api_uart_protocol.h"
+  18          #include "..\USER_APP\inc\app_error_deal.h"
+  19          #include "..\USER_APP\inc\app_buzz_deal.h"
+  20          #include "..\USER_APP\inc\app_factory_test.h"
+  21          #include "..\USER_HALL\inc\jdjz_protocol.h"
+  22          /*Private define---------------------------------*/
+  23          #define KEYOPERATOR_MAINLOOP_TIME_MS    (10)                         //周期ms 
+  24          
+  25          #define KEYONTIME_1s         (1000/KEYOPERATOR_MAINLOOP_TIME_MS)    //长按1s
+  26          #define KEYONTIME_2s         (2000/KEYOPERATOR_MAINLOOP_TIME_MS)    //长按1s
+  27          #define KEYONTIME_5s         (5000/KEYOPERATOR_MAINLOOP_TIME_MS)    //长按5S
+  28          #define KEYONTIME_10s        (10000/KEYOPERATOR_MAINLOOP_TIME_MS)   //长按10S
+  29          #define KEYONTIME_20s        (20000/KEYOPERATOR_MAINLOOP_TIME_MS)   //长按20S
+  30          
+  31          
+  32          /*globle variable--------------------------------*/
+  33          xdata uint8_t g_Reset_Opt = RESET_NONE;   //复位功能
+  34          xdata uint8_t g_KeyType = 0;     //按键类型
+  35          xdata uint8_t g_RstFilter_cmd = 0;   //复位指令
+  36          xdata uint8_t g_keyACCcmd = 0;       //按键操作寿命加速指令
+  37          
+  38          /*厂测显示*/
+  39          xdata uint8_t g_Factory_en = 0;    //进厂测使能
+  40          xdata uint8_t g_Factory_step = 0;  //厂测显示步骤
+  41          /* Private variable --------------------------------------------------*/
+  42          //static xdata TimeDly_t s_keyoperator_TimeDly;  //
+  43          static xdata uint16_t s_ROCFkeyFiltertimer_count = 0; //RO+CF同时按下的时间计数
+  44          static xdata uint16_t s_CFkeyFiltertimer_count = 0;   //CF按键按下的时间计数
+  45          static xdata uint16_t s_MROkeyFiltertimer_count = 0;  //MRO按键按下的时间计数
+  46          static xdata uint16_t s_SETkeyFiltertimer_count = 0;  //CF按键按下的时间计数
+  47          static xdata uint16_t s_WIFIkeyFiltertimer_count = 0;  //WIFI按键按下的时间计数
+  48          static xdata uint16_t s_WIFISETkeyFiltertimer_count = 0;  //WIFI+SET按键按下的时间计数
+  49          static xdata uint16_t s_PowerOnTime_10s = KEYONTIME_10s;  //上电10S内
+  50          static xdata uint16_t s_Pumbonoff_20s = 0;     //通电 20S连续短按wifi按键10次，屏蔽
+  51          static xdata uint16_t s_NouseClr_10s = 0;     //上电10S后，10S内连续短按按键10
+  52          static xdata uint8_t s_ShieldProtect_cont = 0; //上电10S短按CF按键5次，屏蔽或开启泵超时 
+  53          static xdata uint8_t s_ShieldFreq_count = 0;//上电10S短按RO按键5次，屏蔽或开启泵超时
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 2   
+
+  54          static xdata uint8_t s_ShieldClr_count = 0;//上电10S短按CB按键5次，屏蔽或开启泵超时
+  55          static xdata uint8_t s_AccCMD_cnt = 0;     //加速功能按键次数
+  56          static KEY_VALUE_T key_value_temp;  //按键值 
+  57          
+  58          //static xdata uint16_t s_factset_time = 0; //恢复出厂设置的时间
+  59          //static xdata uint8_t s_factStep = 0; //恢复出厂设置的步序
+  60          
+  61          bit F_factorysetvalid = 0; //
+  62          /*Private function----------------------------------------------------*/
+  63          void CFRO_keyscan_deal(void);
+  64          void WIFISET_keyscan_deal(void);
+  65          void CF_keyscan_deal(void);
+  66          void MRO_keyscan_deal(void);
+  67          void SET_keyscan_deal(void);
+  68          void WIFI_keyscan_deal(void);
+  69          /**
+  70          * Function       : key_operator_mainloop
+  71          * Description    : 按键操作
+  72          * Arguments      : none
+  73          * Return         : none
+  74          */
+  75          void key_operator_mainloop(void)
+  76          {
+  77   1      //  if (TimeDly_ms(&s_keyoperator_TimeDly,KEYOPERATOR_MAINLOOP_TIME_MS) == 1){  
+  78   1          /*按键*/
+  79   1          key_value_temp = GetkeyValue_fun();
+  80   1          if ((g_Error_Flag & cf_Error_Work) || (g_KeyType & FACTORYSET_OK)){
+  81   2            /*恢复出厂和故障时按键不操作*/
+  82   2            key_value_temp = KEYVALUE_NOTHING;
+  83   2          }   
+  84   1          /*上电10S计时*/
+  85   1          if (s_PowerOnTime_10s){
+  86   2            s_PowerOnTime_10s--;
+  87   2          }
+  88   1          /*频繁启停20S*/
+  89   1          if(s_ShieldFreq_count)
+  90   1          {//有在短按当中
+  91   2            s_Pumbonoff_20s++;
+  92   2            if (s_Pumbonoff_20s >= KEYONTIME_20s)
+  93   2            {//通电状态下20S连续短按
+  94   3              s_Pumbonoff_20s = 0;
+  95   3              s_ShieldFreq_count = 0;
+  96   3            }
+  97   2          }
+  98   1          else
+  99   1          {//通电状态下20S连续短按
+ 100   2            s_Pumbonoff_20s = 0;
+ 101   2          }
+ 102   1          /*10S内连续按住按键10次*/
+ 103   1          if(s_ShieldClr_count)
+ 104   1          {//有在短按当中
+ 105   2            s_NouseClr_10s++;
+ 106   2            if (s_NouseClr_10s >= KEYONTIME_10s)
+ 107   2            {//通电状态下10S连续短按
+ 108   3              s_NouseClr_10s = 0;
+ 109   3              s_ShieldClr_count = 0;
+ 110   3            }
+ 111   2          }
+ 112   1          else
+ 113   1          {//通电状态下10S连续短按
+ 114   2            s_NouseClr_10s = 0;
+ 115   2          }
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 3   
+
+ 116   1              
+ 117   1          WIFISET_keyscan_deal();
+ 118   1          CFRO_keyscan_deal();
+ 119   1          CF_keyscan_deal();
+ 120   1          MRO_keyscan_deal();
+ 121   1          SET_keyscan_deal();
+ 122   1          WIFI_keyscan_deal();    
+ 123   1      //  }
+ 124   1      
+ 125   1          /*按键操作加速*/
+ 126   1          if (g_keyACCcmd & C_Disp_AccT)
+ 127   1          {//按键时间加速
+ 128   2            g_FilterAcc_CMD |= C_Disp_AccT;
+ 129   2          }
+ 130   1          if (g_keyACCcmd & C_Disp_AccF)
+ 131   1          {//按键流量加速
+ 132   2            g_FilterAcc_CMD |= C_Disp_AccF;
+ 133   2          }
+ 134   1          
+ 135   1          if((g_FilterAcc_CMD & C_Disp_AccT) == C_Disp_AccT){
+ 136   2            if (!f_T_Acc_CMD){
+ 137   3              g_F1.sec = 0;
+ 138   3              g_F2.sec = 0; 
+ 139   3              f_T_Acc_CMD = 1;
+ 140   3            }
+ 141   2          }
+ 142   1          
+ 143   1          if((g_FilterAcc_CMD & C_Disp_AccF) == C_Disp_AccF){
+ 144   2            if (!f_F_Acc_CMD){
+ 145   3              g_F1.Liter = 0;
+ 146   3              g_F2.Liter = 0; 
+ 147   3              f_F_Acc_CMD = 1;
+ 148   3            }
+ 149   2          }   
+ 150   1          
+ 151   1      }
+ 152          
+ 153          /**
+ 154          * Function       : WIFISET_keyscan_deal
+ 155          * Description    : WIFI+SET同时按下
+ 156          * Arguments      : none
+ 157          * Return         : none
+ 158          */
+ 159          void WIFISET_keyscan_deal(void)
+ 160          {
+ 161   1        /*WIFI+SET按键*/
+ 162   1        if (key_value_temp == KEYVALUE_WIFISET){
+ 163   2          /*按键按下*/
+ 164   2          if (s_WIFISETkeyFiltertimer_count == 3)
+ 165   2          {
+ 166   3            BuzzConfig_fun(1,1,1);
+ 167   3          }
+ 168   2          if (s_PowerOnTime_10s){
+ 169   3            F_factorysetvalid = 1;
+ 170   3          }
+ 171   2          if (F_factorysetvalid){
+ 172   3            /*上电长按10S，恢复出厂设置*/
+ 173   3            if (s_WIFISETkeyFiltertimer_count == KEYONTIME_10s){
+ 174   4              F_factorysetvalid = 0;
+ 175   4              s_PowerOnTime_10s = 0;
+ 176   4              g_KeyType |= FACTORYSET_OK;
+ 177   4              g_RstFilter_cmd |= C_RST_ALL_FILTER;
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 4   
+
+ 178   4              BuzzConfig_fun(30,1,1);
+ 179   4              g_McuTxCmd_L.bits.b_WifiReset_s = 1;
+ 180   4            }
+ 181   3          }
+ 182   2              
+ 183   2          if(s_WIFISETkeyFiltertimer_count >= KEYONTIME_10s)
+ 184   2            s_WIFISETkeyFiltertimer_count = (KEYONTIME_10s+4);      // 防止重复处理
+ 185   2          else
+ 186   2            s_WIFISETkeyFiltertimer_count++;  
+ 187   2        }
+ 188   1        else{
+ 189   2          /*按键松开*/
+ 190   2          if ((s_WIFISETkeyFiltertimer_count > 3) && (s_WIFISETkeyFiltertimer_count <= KEYONTIME_1s)){            
+             -          
+ 191   3              
+ 192   3            } 
+ 193   2           s_WIFISETkeyFiltertimer_count = 0; 
+ 194   2          }       
+ 195   1      }
+ 196          /**
+ 197          * Function       : ROCF_keyscan_deal
+ 198          * Description    : ROCB同时按下
+ 199          * Arguments      : none
+ 200          * Return         : none
+ 201          */
+ 202          void CFRO_keyscan_deal(void)
+ 203          {
+ 204   1        /*CF+RO按键*/
+ 205   1        if (key_value_temp == KEYVALUE_ROCF){
+ 206   2          /*按键按下*/
+ 207   2          if (s_ROCFkeyFiltertimer_count == 3)
+ 208   2          {
+ 209   3            BuzzConfig_fun(1,1,1);
+ 210   3          }
+ 211   2          if (s_ROCFkeyFiltertimer_count == KEYONTIME_5s)
+ 212   2          {//长按5S跳过冲洗
+ 213   3            g_KeyType |= SKIPWASH_OK;
+ 214   3            BuzzConfig_fun(20,1,1);
+ 215   3          }     
+ 216   2      //    if (s_PowerOnTime_10s){
+ 217   2      //      F_factorysetvalid = 1;
+ 218   2      //    }
+ 219   2      //    if (F_factorysetvalid){
+ 220   2      //      /*上电长按10S，恢复出厂设置*/
+ 221   2      //      if (s_ROCBkeyFiltertimer_count == KEYONTIME_5s){
+ 222   2      //        F_factorysetvalid = 0;
+ 223   2      //        s_PowerOnTime_10s = 0;
+ 224   2      
+ 225   2      //      }
+ 226   2      //    }   
+ 227   2          if(s_ROCFkeyFiltertimer_count >= KEYONTIME_5s)
+ 228   2            s_ROCFkeyFiltertimer_count = (KEYONTIME_5s+4);      // 防止重复处理
+ 229   2          else
+ 230   2            s_ROCFkeyFiltertimer_count++; 
+ 231   2        }
+ 232   1        else{
+ 233   2          /*按键松开*/
+ 234   2          if ((s_ROCFkeyFiltertimer_count > 3) && (s_ROCFkeyFiltertimer_count <= KEYONTIME_1s)){                      
+ 235   3              
+ 236   3            } 
+ 237   2              s_ROCFkeyFiltertimer_count = 0; 
+ 238   2          }     
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 5   
+
+ 239   1      }
+ 240          
+ 241          
+ 242          /**
+ 243          * Function       : CF_keyscan_deal
+ 244          * Description    : CF按键动作处理函数
+ 245          * Arguments      : none
+ 246          * Return         : none
+ 247          */
+ 248          void CF_keyscan_deal(void)
+ 249          {
+ 250   1        /*CF按键*/
+ 251   1        if (key_value_temp == KEYVALUE_CF){
+ 252   2          /*按键按下*/
+ 253   2          if (s_CFkeyFiltertimer_count == 3)
+ 254   2          {
+ 255   3            BuzzConfig_fun(1,1,1);
+ 256   3          }   
+ 257   2          if (s_CFkeyFiltertimer_count == KEYONTIME_5s){
+ 258   3            /*长按5S*/      
+ 259   3            g_Reset_Opt = RESET_CF;
+ 260   3            g_RstFilter_cmd |= C_RST_CF_FILTER;     
+ 261   3          }         
+ 262   2          if(s_CFkeyFiltertimer_count >= KEYONTIME_5s)
+ 263   2            s_CFkeyFiltertimer_count = (KEYONTIME_5s+4);      // 防止重复处理
+ 264   2          else
+ 265   2            s_CFkeyFiltertimer_count++; 
+ 266   2        }
+ 267   1        else{
+ 268   2          /*按键松开*/
+ 269   2          if ((s_CFkeyFiltertimer_count > 3) && (s_CFkeyFiltertimer_count <= KEYONTIME_1s)){            
+ 270   3            if (g_factory_en_f)       
+ 271   3            {//
+ 272   4              if (g_Autufactory_step == C_FACTEST_STP7)
+ 273   4              {//厂测下一步
+ 274   5                g_facK2_opt_f = 1;
+ 275   5              }       
+ 276   4            }      
+ 277   3          }     
+ 278   2          s_CFkeyFiltertimer_count = 0;
+ 279   2        } 
+ 280   1      }
+ 281          
+ 282          /**
+ 283          * Function       : MRO_keyscan_deal
+ 284          * Description    : MRO按键动作处理函数
+ 285          * Arguments      : none
+ 286          * Return         : none
+ 287          */
+ 288          void MRO_keyscan_deal(void)
+ 289          {
+ 290   1        /*MRO按键*/
+ 291   1        if (key_value_temp == KEYVALUE_RO){
+ 292   2          if (s_MROkeyFiltertimer_count == 3)
+ 293   2          {
+ 294   3            BuzzConfig_fun(1,1,1);
+ 295   3          }
+ 296   2          
+ 297   2          if (s_MROkeyFiltertimer_count == KEYONTIME_5s){
+ 298   3            /*长按5S*/
+ 299   3            g_Reset_Opt = RESET_RO;
+ 300   3            g_RstFilter_cmd |= C_RST_RO_FILTER;         
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 6   
+
+ 301   3          }
+ 302   2          
+ 303   2          if (s_MROkeyFiltertimer_count >= KEYONTIME_5s)
+ 304   2            s_MROkeyFiltertimer_count = KEYONTIME_5s + 4;
+ 305   2          else s_MROkeyFiltertimer_count++;
+ 306   2        }
+ 307   1        else {
+ 308   2          /*按键松开*/
+ 309   2          if ((s_MROkeyFiltertimer_count > 3) & (s_MROkeyFiltertimer_count < KEYONTIME_1s)){
+ 310   3            if (g_factory_en_f)       
+ 311   3            {//
+ 312   4              if (g_Autufactory_step == C_FACTEST_STP6)
+ 313   4              {//厂测下一步
+ 314   5                g_facK1_opt_f = 1;
+ 315   5              }       
+ 316   4            }
+ 317   3            else
+ 318   3            {
+ 319   4              if (s_PowerOnTime_10s)
+ 320   4              {
+ 321   5                s_AccCMD_cnt++;
+ 322   5              }       
+ 323   4            }
+ 324   3          }
+ 325   2          /*操作按键加速*/
+ 326   2          if (s_PowerOnTime_10s == 0)
+ 327   2          {
+ 328   3            if ((s_AccCMD_cnt >= 5) && (s_AccCMD_cnt <= 9))
+ 329   3            {//时间加速
+ 330   4              g_keyACCcmd |= C_Disp_AccT;
+ 331   4              BuzzConfig_fun(3,10,5);       
+ 332   4            }
+ 333   3            else if (s_AccCMD_cnt >= 15)
+ 334   3            {//流量加速
+ 335   4              g_keyACCcmd |= C_Disp_AccF;
+ 336   4              BuzzConfig_fun(3,10,5);         
+ 337   4            }
+ 338   3            s_AccCMD_cnt = 0;     
+ 339   3          }   
+ 340   2          s_MROkeyFiltertimer_count = 0;
+ 341   2        }
+ 342   1      }
+ 343          
+ 344          /**
+ 345          * Function       : SET_keyscan_deal
+ 346          * Description    : SET按键动作处理函数
+ 347          * Arguments      : none   s_SETkeyFiltertimer_count
+ 348          * Return         : none
+ 349          */
+ 350          void SET_keyscan_deal(void)
+ 351          {
+ 352   1        /*MRO按键*/
+ 353   1        if (key_value_temp == KEYVALUE_SET){
+ 354   2          if (s_SETkeyFiltertimer_count == 3)
+ 355   2          {
+ 356   3            BuzzConfig_fun(1,1,1);
+ 357   3          }
+ 358   2          
+ 359   2          if (s_PowerOnTime_10s == 0)
+ 360   2          {//上电10S之后
+ 361   3            if (s_SETkeyFiltertimer_count == KEYONTIME_10s){
+ 362   4              /*长按10S*//*屏蔽首杯鲜活水功能*/
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 7   
+
+ 363   4              if (g_KeyType & SHIELDHOLYCLR_OK)
+ 364   4              {//开启
+ 365   5                g_KeyType &= ~SHIELDHOLYCLR_OK;
+ 366   5                BuzzConfig_fun(30,1,1);
+ 367   5              }
+ 368   4              else
+ 369   4              {//屏蔽
+ 370   5                g_KeyType |= SHIELDHOLYCLR_OK;
+ 371   5                BuzzConfig_fun(3,10,2);                   
+ 372   5              }       
+ 373   4            }     
+ 374   3          }
+ 375   2          
+ 376   2          if (s_SETkeyFiltertimer_count >= KEYONTIME_10s)
+ 377   2            s_SETkeyFiltertimer_count = KEYONTIME_10s + 4;
+ 378   2          else s_SETkeyFiltertimer_count++;
+ 379   2        }
+ 380   1        else {
+ 381   2          /*按键松开*/
+ 382   2          if ((s_SETkeyFiltertimer_count > 3) & (s_SETkeyFiltertimer_count < KEYONTIME_1s)){
+ 383   3            if (!g_factory_en_f)
+ 384   3            {
+ 385   4              if (s_PowerOnTime_10s){
+ 386   5                /*屏蔽泵超时*/
+ 387   5                s_ShieldProtect_cont++;
+ 388   5                if (s_ShieldProtect_cont >= 5)
+ 389   5                {
+ 390   6                  BuzzPar_Clr_fun();
+ 391   6                  if (g_KeyType & SHIELDPROTECT_OK){
+ 392   7                    /*开启保护*/
+ 393   7                    g_KeyType &= ~SHIELDPROTECT_OK;
+ 394   7                    BuzzPar_Clr_fun();
+ 395   7                    BuzzConfig_fun(30,1,1);
+ 396   7                  }
+ 397   6                  else
+ 398   6                  { //屏蔽超时保护
+ 399   7                    g_KeyType |= SHIELDPROTECT_OK;
+ 400   7                    BuzzPar_Clr_fun();
+ 401   7                    BuzzConfig_fun(3,10,2);           
+ 402   7                  }
+ 403   6                  s_ShieldProtect_cont = 0;
+ 404   6                  s_PowerOnTime_10s = 0;          
+ 405   6                }
+ 406   5              }
+ 407   4              else
+ 408   4              {//10S之后
+ 409   5                  s_ShieldClr_count++;
+ 410   5                  if (s_ShieldClr_count >= 10){
+ 411   6                    /*简易生活水有效*/
+ 412   6                    BuzzPar_Clr_fun();
+ 413   6                    if (g_KeyType & SHIELDNOUSERCLR_OK){
+ 414   7                      /*开启保护*/
+ 415   7                      g_KeyType &= ~SHIELDNOUSERCLR_OK;
+ 416   7                      BuzzConfig_fun(30,1,1);
+ 417   7                    }
+ 418   6                    else{
+ 419   7                      /*屏蔽保护*/
+ 420   7                      g_KeyType |= SHIELDNOUSERCLR_OK;
+ 421   7                      BuzzConfig_fun(3,10,2);
+ 422   7                    }     
+ 423   6                    s_ShieldClr_count = 0;
+ 424   6                    s_NouseClr_10s = 0;       
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 8   
+
+ 425   6                }       
+ 426   5              }       
+ 427   4            }
+ 428   3            else 
+ 429   3            {
+ 430   4              if (g_Autufactory_step == C_FACTEST_STP8)
+ 431   4              {//厂测下一步
+ 432   5                g_facK3_opt_f = 1;
+ 433   5              }
+ 434   4            }       
+ 435   3          }     
+ 436   2          s_SETkeyFiltertimer_count = 0;
+ 437   2        }
+ 438   1      }
+ 439          
+ 440          /**
+ 441          * Function       : WIFI_keyscan_deal
+ 442          * Description    : WIFI按键动作处理函数
+ 443          * Arguments      : none
+ 444          * Return         : none
+ 445          */
+ 446          void WIFI_keyscan_deal(void)
+ 447          {
+ 448   1        /*WIFI按键*/
+ 449   1        if (key_value_temp == KEYVALUE_WIFI){
+ 450   2          if (s_WIFIkeyFiltertimer_count == 3)
+ 451   2          {
+ 452   3            BuzzConfig_fun(1,1,1);
+ 453   3          }
+ 454   2      
+ 455   2          if (s_WIFIkeyFiltertimer_count == KEYONTIME_5s){
+ 456   3            /*长按5S*//*配网*/
+ 457   3            g_McuTxCmd_L.bits.b_WifiCfg_s = 1;
+ 458   3            BuzzConfig_fun(5,1,1);  
+ 459   3          }     
+ 460   2          
+ 461   2          if (s_WIFIkeyFiltertimer_count >= KEYONTIME_5s)
+ 462   2            s_WIFIkeyFiltertimer_count = KEYONTIME_5s + 4;
+ 463   2          else s_WIFIkeyFiltertimer_count++;
+ 464   2        }
+ 465   1        else {
+ 466   2          /*按键松开*/
+ 467   2          if ((s_WIFIkeyFiltertimer_count > 3) & (s_WIFIkeyFiltertimer_count < KEYONTIME_1s)){
+ 468   3            if (!g_factory_en_f)
+ 469   3            {
+ 470   4      //          /*屏蔽频繁启停*/
+ 471   4      //          s_ShieldFreq_count++;
+ 472   4      //          if (s_ShieldFreq_count >= 10){
+ 473   4      //            /*屏蔽泵频繁启停有效*/
+ 474   4      //            BuzzPar_Clr_fun();
+ 475   4      //            if (g_KeyType & SHIELDFREQONOFF_OK){
+ 476   4      //              /*开启保护*/
+ 477   4      //              g_KeyType &= ~SHIELDFREQONOFF_OK;
+ 478   4      //              BuzzConfig_fun(30,1,1);
+ 479   4      //            }
+ 480   4      //            else{
+ 481   4      //              /*屏蔽保护*/
+ 482   4      //              g_KeyType |= SHIELDFREQONOFF_OK;
+ 483   4      //              BuzzConfig_fun(3,10,2);
+ 484   4      //            }     
+ 485   4      //            s_ShieldFreq_count = 0;
+ 486   4      //            s_Pumbonoff_20s = 0;        
+C51 COMPILER V9.54   APP_KEY_DEAL                                                          08/01/2024 11:26:08 PAGE 9   
+
+ 487   4      //        }       
+ 488   4            }
+ 489   3            else
+ 490   3            {
+ 491   4              if (g_Autufactory_step == C_FACTEST_STP9)
+ 492   4              {//厂测下一步
+ 493   5                g_facK4_opt_f = 1;
+ 494   5              }       
+ 495   4            }
+ 496   3         }      
+ 497   2          s_WIFIkeyFiltertimer_count = 0;
+ 498   2        } 
+ 499   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1331    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     28    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      1    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      1    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

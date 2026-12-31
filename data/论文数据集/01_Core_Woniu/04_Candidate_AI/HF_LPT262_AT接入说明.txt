@@ -1,0 +1,38 @@
+HF-LPT262 AT 模块生成说明
+
+已生成的文件：
+generated_hf_lpt262_at.h
+generated_hf_lpt262_at.c
+
+本模块由以下文件生成：
+AI分析/蜗牛WIFI电控需求文档.txt
+任务说明要求.txt
+解密文件/woniu_4g_APP - v08 - 20250827/USER_HALL/src/api_hf_lpt262.c
+解密文件/woniu_4g_APP - v08 - 20250827/USER_HALL/src/api_canane_wifi_protocol.c
+AI分析/Product_2RTW.json 和 Profile_2RTW.xlsx
+
+设计目标：
+基于 BF7807 的裸机项目，不使用 RTOS（实时操作系统）。
+UART（串口）RX 接收中断仅调用 WoniuAt_RxByte(byte)。
+UART（串口）TX 发送中断仅调用 WoniuAt_TxIrq()。
+主循环或 10ms 任务调用 WoniuAt_Task()。
+命令为异步处理。不使用忙等待（busy waiting）或阻塞等待循环。
+SRAM（静态随机存取存储器）仅使用固定大小。不使用 malloc/free 动态内存分配。
+OTA（空中升级）仅使用一个 512 字节的数据包缓冲区。完整固件永远不会缓存在 SRAM 中。
+
+针对旧版 api_canane_wifi_protocol.c 的主要替换映射：
+旧的 wifi_rx_isr_callback(rx) -> WoniuAt_RxByte(rx)
+旧的 wifi_tx_isr_callback() -> WoniuAt_TxIrq()
+旧的 wifi_receive_handle() + wifi_send_handle() -> WoniuAt_Task()
+旧的 g_wf_dataup_L 上报标志位 -> WoniuAt_RequestReport(...)
+旧的重置/配置请求 -> WoniuAt_RequestWifiReset()
+旧的 MCU OTA 事件标志位 -> AT+OTASTART / AT+GETOTADATA / AT+OTAEND 回调
+
+需要完成的适配器（接口填充）：
+填充 WoniuAtPort_t 结构体：包括 UART3 的字节写入函数、TX 中断的使能/禁用函数，以及毫秒级系统时钟（tick）。
+填充 WoniuAtCallbacks_t 结构体：包括用于上报水量/滤芯/故障/转速的应用层回调，以及处理 APP 命令的回调。
+填充 WoniuAtOtaPort_t 结构体：包括 IAP/FLASH 的初始化（begin）、写入（write）、校验（verify）、完成（finish）和重启（reboot）函数。
+
+重要提示：
+当前机器无法完成 Keil 编译，因为缺少 BYD.BF7807AMXX_DFP.1.0.5 设备包和 ARM Compiler 5 的授权许可。
+在安装 BF7807 设备包并启用 ARM Compiler 5 后，请将 generated_hf_lpt262_at.c 添加到 Keil 工程中，然后重新编译。

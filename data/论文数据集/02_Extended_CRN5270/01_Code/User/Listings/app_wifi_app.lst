@@ -1,0 +1,261 @@
+C51 COMPILER V9.54   APP_WIFI_APP                                                          08/01/2024 11:26:10 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_WIFI_APP
+OBJECT MODULE PLACED IN .\Objects\app_wifi_app.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_wifi_app.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\L
+                    -ibraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Li
+                    -braries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_wifi_app.lst) TABS(2) OBJECT(.\Objects\app_wifi_app.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2021
+   3          File name: wifi_app.c
+   4          Author: 
+   5          Version: V00
+   6          Description:wifi应用模块
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include---------------------------------------*/
+  12          #include "..\USER_APP\inc\app_wifi_app.h"
+  13          #include "..\USER_HALL\inc\time_base.h"
+  14          #include "..\USER_HALL\Inc\jdjz_protocol.h"
+  15          #include "..\USER_APP\inc\app_key_deal.h"
+  16          #include "..\USER_APP\inc\app_work_statues.h"
+  17          #include "..\USER_APP\inc\app_error_deal.h"
+  18          #include "..\USER_APP\inc\app_filter_deal.h"
+  19          #include "..\USER_HALL\inc\jdjz_protocol.h"
+  20          
+  21          /*define---------------------------------------*/
+  22          /*15MS时机*/
+  23          #define UARTSCAN_WIFI_TIMEBASE_MS  (15)        
+  24          #define DEVDATA_SENDTIME      (10000/UARTSCAN_WIFI_TIMEBASE_MS)
+  25          
+  26          /*1分钟时基*/
+  27          //#define C_WIFIRESTART_TIME   180   //wifi模组的重启时间3小时
+  28          
+  29          //static xdata TimeDly_t s_UartScan_WIFI_TimeDly;     //wifi串口扫描时基
+  30          /*globle variable------------------------------*/
+  31          xdata WIFIAPP_Flag_T g_WIFIAPP_f = {0x00};      //WIFIapp使用的标志位
+  32          xdata WIFIFLASH_Flag_T g_WIFIFLASH_f = {0x00};  //WiFi上报冲洗状态的锁存位
+  33          //xdata uint8_t g_Wifitimebase_1s = 0; //1计时时基
+  34          //xdata uint16_t g_WifiCfg_delay = 0; //配网延时5S计时
+  35          xdata WIFIUSE_Flag_T g_WIFIUse_flag = {0x00};//wifi使用的标志位 = {0x00};//wifi使用的标志位
+  36          
+  37          xdata uint8_t g_WifiFlash_Sta = 0;  //冲洗状态
+  38          /*globle bit------------------------------------*/
+  39          
+  40          /*Private function-----------------------------*/
+  41          //static xdata uint16_t s_DevData_Send_Time;     //设备发送时间 
+  42          static xdata s_State_Work_wifi = 0;            // RO机工作状态
+  43          static xdata uint8_t s_Error_flag_wifi = 0x00; //
+  44          
+  45          static xdata uint8_t s_WifiApp_timebase = 0;   //WIFIAPP调用的时基
+  46          //static xdata CS_TwoByte_Type Int_WifiAppBuff1 = {0x0000};//中间计算变量
+  47          //static xdata uint8_t s_WifiRestar_cnt = 0; //wifi模组重启时间计时
+  48          /*function-------------------------------------*/
+  49          /**
+  50          *@ Description:Wifi 串口处理函数
+  51          * @param req - none
+  52          * @param ind - none
+  53          * @return none
+C51 COMPILER V9.54   APP_WIFI_APP                                                          08/01/2024 11:26:10 PAGE 2   
+
+  54          */
+  55          void Uart_WIFI_Mainloop(void)
+  56          {
+  57   1         s_WifiApp_timebase++;
+  58   1         if (s_WifiApp_timebase >= 3)
+  59   1         {//30S时基调用一次
+  60   2           s_WifiApp_timebase = 0;
+  61   2      //    if (g_Wifi_CNNSta >= WIFICNN_SUC)
+  62   2          {//WiFi上报数据处理
+  63   3            /*处理冲洗状态*/
+  64   3      //      if (g_Force_ClrTimer == 0)
+  65   3      //      {//强制冲洗时间完成
+  66   3      //        if (g_WIFIFLASH_f.bits.b_flash_roclr)
+  67   3      //        {//RO膜有复位的时候,5min结束就要清CF复位
+  68   3      //          g_WIFIFLASH_f.bits.b_flash_pccclr = 0;          
+  69   3      //        }
+  70   3      //      }
+  71   3            if (g_FClrWarnTimer == 0)
+  72   3            {//冲洗结束
+  73   4              g_WIFIFLASH_f.bits.b_flash_first = 0;
+  74   4              g_WIFIFLASH_f.bits.b_flash_pccclr = 0;
+  75   4              g_WIFIFLASH_f.bits.b_flash_roclr = 0;
+  76   4            }
+  77   3            if (g_Holiday_ClrTimer == 0)
+  78   3              {//鲜活水冲洗结束
+  79   4              g_WIFIFLASH_f.bits.b_flash_holyclr = 0;
+  80   4              g_WIFIFLASH_f.bits.b_flash_nouseclr = 0;
+  81   4            }
+  82   3            
+  83   3            g_WifiFlash_Sta = 0;
+  84   3            if ((g_State_Work >= C_WorkState_ForceFClrD) && (g_State_Work <= C_WorkState_FClrWarn))
+  85   3            {
+  86   4              if (g_WIFIFLASH_f.bits.b_flash_first)
+  87   4              {
+  88   5                g_WifiFlash_Sta = CURFLASHTYPE_FIRST;
+  89   5              }
+  90   4              else if (g_WIFIFLASH_f.bits.b_flash_pccclr)
+  91   4              {
+  92   5                g_WifiFlash_Sta = CURFLASHTYPE_RESTCLR;
+  93   5              }
+  94   4              else if (g_WIFIFLASH_f.bits.b_flash_roclr)
+  95   4              {
+  96   5                g_WifiFlash_Sta = CURFLASHTYPE_RESTCLR;
+  97   5              }
+  98   4            }
+  99   3            else if (g_State_Work == C_WorkState_HolidayClr)
+ 100   3            {
+ 101   4              if (g_WIFIFLASH_f.bits.b_flash_holyclr)
+ 102   4              {
+ 103   5                g_WifiFlash_Sta = CURFLASHTYPE_HOLYCLR;
+ 104   5              }
+ 105   4              else if (g_WIFIFLASH_f.bits.b_flash_nouseclr)
+ 106   4              {
+ 107   5                g_WifiFlash_Sta = CURFLASHTYPE_NOUSECLR;
+ 108   5              }
+ 109   4            }     
+ 110   3            
+ 111   3      //      if (g_WIFIFLASH_f.bits.b_flash_first)
+ 112   3      //      {//首次冲洗
+ 113   3      //        if (g_State_Work == C_WorkState_ForceFClrD)
+ 114   3      //        {//强制冲洗
+ 115   3      //          g_WifiFlash_Sta = CURFLASHTYPE_FIRST;
+C51 COMPILER V9.54   APP_WIFI_APP                                                          08/01/2024 11:26:10 PAGE 3   
+
+ 116   3      //        }
+ 117   3      //        else if (g_State_Work == C_WorkState_FClrWarn)
+ 118   3      //        {//膜厚冲洗
+ 119   3      //          g_WifiFlash_Sta = CURFLASHTYPE_FIRST;
+ 120   3      //        }
+ 121   3      //        else if (g_State_Work == C_WorkState_HolidayClr)
+ 122   3      //        {
+ 123   3      //          if (g_WIFIFLASH_f.bits.b_flash_holyclr)
+ 124   3      //          {
+ 125   3      //            g_WifiFlash_Sta = CURFLASHTYPE_HOLYCLR;
+ 126   3      //          }
+ 127   3      //          else if (g_WIFIFLASH_f.bits.b_flash_nouseclr)
+ 128   3      //          {
+ 129   3      //            g_WifiFlash_Sta = CURFLASHTYPE_NOUSECLR;
+ 130   3      //          }
+ 131   3      //        }       
+ 132   3      //      }
+ 133   3      //      else if (g_WIFIFLASH_f.bits.b_flash_pccclr)
+ 134   3      //      {//CF复位冲洗
+ 135   3      //        if ((g_State_Work >= C_WorkState_ForceFClrD) && (g_State_Work <= C_WorkState_FClrWarn))
+ 136   3      //        {
+ 137   3      //          g_WifiFlash_Sta = CURFLASHTYPE_RESTCLR;
+ 138   3      //        }
+ 139   3      //        else if (g_State_Work == C_WorkState_HolidayClr)
+ 140   3      //        {
+ 141   3      //          if (g_WIFIFLASH_f.bits.b_flash_holyclr)
+ 142   3      //          {
+ 143   3      //            g_WifiFlash_Sta = CURFLASHTYPE_HOLYCLR;
+ 144   3      //          }
+ 145   3      //          else if (g_WIFIFLASH_f.bits.b_flash_nouseclr)
+ 146   3      //          {
+ 147   3      //            g_WifiFlash_Sta = CURFLASHTYPE_NOUSECLR;
+ 148   3      //          }
+ 149   3      //        }       
+ 150   3      //      }
+ 151   3      //      else if (g_WIFIFLASH_f.bits.b_flash_roclr)
+ 152   3      //      {//RO复位冲洗
+ 153   3      //        if ((g_State_Work >= C_WorkState_ForceFClrD) && (g_State_Work <= C_WorkState_FClrWarn))
+ 154   3      //        {
+ 155   3      //          g_WifiFlash_Sta = CURFLASHTYPE_RESTCLR;
+ 156   3      //        }
+ 157   3      //        else if (g_State_Work == C_WorkState_HolidayClr)
+ 158   3      //        {
+ 159   3      //          if (g_WIFIFLASH_f.bits.b_flash_holyclr)
+ 160   3      //          {
+ 161   3      //            g_WifiFlash_Sta = CURFLASHTYPE_HOLYCLR;
+ 162   3      //          }
+ 163   3      //          else if (g_WIFIFLASH_f.bits.b_flash_nouseclr)
+ 164   3      //          {
+ 165   3      //            g_WifiFlash_Sta = CURFLASHTYPE_NOUSECLR;
+ 166   3      //          }
+ 167   3      //        }       
+ 168   3      //      }
+ 169   3      //      else if (g_WIFIFLASH_f.bits.b_flash_holyclr)
+ 170   3      //      {//鲜活水冲洗
+ 171   3      //        if (g_State_Work == C_WorkState_HolidayClr)
+ 172   3      //        {
+ 173   3      //          g_WifiFlash_Sta = CURFLASHTYPE_HOLYCLR;
+ 174   3      //        }
+ 175   3      //      }
+ 176   3      //      else if (g_WIFIFLASH_f.bits.b_flash_nouseclr)
+ 177   3      //      {//简易生活水
+C51 COMPILER V9.54   APP_WIFI_APP                                                          08/01/2024 11:26:10 PAGE 4   
+
+ 178   3      //        if (g_State_Work == C_WorkState_HolidayClr)
+ 179   3      //        {       
+ 180   3      //          g_WifiFlash_Sta = CURFLASHTYPE_NOUSECLR;
+ 181   3      //        }
+ 182   3      //      }
+ 183   3            
+ 184   3            /*当前状态变化*/
+ 185   3            if (s_State_Work_wifi != g_State_Work){
+ 186   4                s_State_Work_wifi = g_State_Work;
+ 187   4              g_WIFIAPP_f.bits.b_Wifi_SendALL = 1;
+ 188   4      //          g_WifiFlag.bits.b_SendCurSta_En = 1;
+ 189   4            }
+ 190   3            /*故障状态改变*/
+ 191   3            if (s_Error_flag_wifi != g_Error_Flag){
+ 192   4              s_Error_flag_wifi = g_Error_Flag;
+ 193   4      //        g_WifiFlag.bits.b_SendCurSta_En = 1;
+ 194   4              g_WIFIAPP_f.bits.b_Wifi_SendALL = 1;
+ 195   4            }       
+ 196   3            /*滤芯1复位状态*/
+ 197   3            if (g_WIFIAPP_f.bits.b_WifiF1RST_U)
+ 198   3            {
+ 199   4              g_WIFIAPP_f.bits.b_WifiF1RST_U = 0;
+ 200   4              g_WIFIAPI_f.bits.b_WifiF1RST_U = 1; 
+ 201   4              g_WIFIAPP_f.bits.b_Wifi_SendALL = 1;
+ 202   4            }
+ 203   3            /*滤芯2复位状态*/
+ 204   3            if (g_WIFIAPP_f.bits.b_WifiF2RST_U)
+ 205   3            {
+ 206   4              g_WIFIAPP_f.bits.b_WifiF2RST_U = 0;
+ 207   4              g_WIFIAPI_f.bits.b_WifiF2RST_U = 1;
+ 208   4              g_WIFIAPP_f.bits.b_Wifi_SendALL = 1;
+ 209   4            }
+ 210   3            /*上报全部数据*/
+ 211   3            if(g_WIFIAPP_f.bits.b_Wifi_SendALL)
+ 212   3            {//上报全部数据
+ 213   4              g_WIFIAPP_f.bits.b_Wifi_SendALL = 0;
+ 214   4              g_McuTxCmd_M.bits.b_AllData_up =1;
+ 215   4            }       
+ 216   3          }
+ 217   2          /*发送处理*/
+ 218   2          WIFI_Send_handle();   
+ 219   2          /*接收数据*/
+ 220   2          WIFI_Receive_handle();     
+ 221   2         }            
+ 222   1      }
+ 223          
+ 224          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    287    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      8    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+C51 COMPILER V9.54   APP_WIFI_APP                                                          08/01/2024 11:26:10 PAGE 5   
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

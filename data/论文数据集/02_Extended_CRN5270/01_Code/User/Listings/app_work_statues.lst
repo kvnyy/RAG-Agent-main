@@ -1,0 +1,766 @@
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_WORK_STATUES
+OBJECT MODULE PLACED IN .\Objects\app_work_statues.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_work_statues.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(
+                    -..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;.
+                    -.\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_work_statues.lst) TABS(2) OBJECT(.\Objects\app_work_stat
+                    -ues.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: error_deal.c
+   4          brief RO机的工作状态
+   5          Author: 
+   6          Version: V00
+   7          Description:RO机的工作状态
+   8          
+   9          Others:
+  10          Log:20200611 初版
+  11          *************************************************/
+  12          #include "..\MCU_DRV\inc\drv_valve.h"
+  13          #include "..\USER_APP\inc\app_work_statues.h"
+  14          #include "..\USER_HALL\inc\time_base.h"
+  15          #include "..\USER_APP\inc\app_error_deal.h"
+  16          #include "..\USER_HALL\inc\api_uart_protocol.h"
+  17          #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  18          #include "..\USER_HALL\inc\api_faucet_protocol.h"
+  19          #include "..\USER_APP\inc\app_key_deal.h"
+  20          #include "..\USER_APP\Inc\app_tds_cal.h"
+  21          #include "..\USER_APP\inc\app_wifi_app.h"
+  22          
+  23          /*define---------------------------------------*/
+  24          #define C_MOTORWAITONTIME   (3)     // 等60ms后再开泵
+  25          #define C_MOTORWAITOFFTIME  (25)    // 等500ms后关闭电磁阀
+  26          /*globle variable------------------------------*/
+  27          xdata WORK_STATUES_T g_State_Work = C_WorkState_WaterFull;     // RO机工作状态
+  28          xdata WORK_STATUES_T g_Cmd_Work = C_WorkState_WaterFull;      // RO机下发的工作状态指令
+  29          
+  30          xdata uint16_t g_FilterClrTimer = 0;       //上电冲洗
+  31          xdata uint16_t g_FClrWarnTimer = 0;        //滤芯冲洗提醒
+  32          xdata uint16_t g_Force_ClrTimer = 0;       //强制膜前冲洗
+  33          xdata uint16_t g_Holiday_ClrTimer = 0;     //假日阀冲洗时间
+  34          
+  35          xdata uint8_t g_OutWat_Cap = 0;            //单次出水容量
+  36          //xdata uint16_t g_IDLdelay_Time = 0;       //待机寿命指示灯显示延时30S
+  37          /*globle bit------------------------------*/
+  38          bit g_f_10ms_timebase = 0;    //5ms的时基
+  39          bit g_f_100ms_timebase = 0;   //100ms的时基
+  40          bit g_f_1s_timebase = 0;      //1S时基
+  41          bit g_f_3S_stop = 0;          //3S停机标志
+  42          /*private variable-----------------------------*/
+  43          static xdata uint8_t s_WorkOnTimer_cnt = 0;   // 泵开的等待时间
+  44          static xdata uint8_t s_WorkOffTimer_cnt = 0;  // 泵关的等待时间
+  45          static xdata uint8_t s_WorkScan_20ms = 0;     //20ms扫描一次工作状态
+  46          
+  47          static xdata uint16_t s_WorkWaterAddTime = 0; //单位秒
+  48          static xdata uint16_t s_WorkNouse_min = 0;    //单位分
+  49          static xdata uint8_t s_WorkNouse_1s = 0;      //
+  50          static xdata uint16_t s_HolidayNouseT_cnt = 0;//首杯鲜活水计时
+  51          
+  52          /*private bit---------------------------------*/
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 2   
+
+  53          bit f_HolidayNouse_10min = 0; //制水之后5分钟计时标志 
+  54          bit f_8h_holiday_en = 0;      //12小时回流冲洗计时使能
+  55          bit f_HolidayClr = 0;         //鲜活水产生的冲洗
+  56          bit f_NouseClr = 0;           //简易回流
+  57          bit f_Swap_Clr = 0;           //跳过冲洗
+  58          /*function declare-----------------------------*/
+  59          void Work_On(void);               //泵打开
+  60          void Work_Off(void);              //泵关闭
+  61          void Work_Stop(void);             //停机状态
+  62          void Work_Water(void);            //制水状态
+  63          void Work_ForceFClrD(void);       //开机冲洗，强制冲洗状态
+  64          void Work_RstFClrB(void);         //排水冲洗，制水优先
+  65          void Work_ROFClrWarn(void);       //滤芯冲洗提醒
+  66          void Work_HolidayClr(void);       //回流冲洗，制水优先
+  67          void Work_RoCmd(void);
+  68          /*Private function-----------------------------*/
+  69          /**
+  70          *@ Description:秒时基,1S的中断回调函数
+  71          * @param req - none
+  72          * @param ind - none
+  73          * @return none
+  74          */
+  75          void WorkTime_1S_callback(void)
+  76          {
+  77   1        /*上电冲洗时间*/
+  78   1        if (g_FilterClrTimer){
+  79   2          if (g_State_Work == C_WorkState_RstFClrB){
+  80   3            g_FilterClrTimer--;
+  81   3            if (g_FilterClrTimer == 0)
+  82   3            {
+  83   4              if (g_WIFIUse_flag.bits.b_keyclr_app_f)
+  84   4              {
+  85   5                g_WIFIUse_flag.bits.b_keyclr_app_f = 0;
+  86   5              }
+  87   4            }     
+  88   3          }
+  89   2        }
+  90   1        /*龙头打开冲洗时间*/
+  91   1        if (g_FClrWarnTimer){
+  92   2          if (g_State_Work == C_WorkState_FClrWarn){
+  93   3            g_FClrWarnTimer--;
+  94   3          }
+  95   2        }
+  96   1        /*Ro膜强制冲洗时间*/
+  97   1        if (g_Force_ClrTimer){
+  98   2          if (g_State_Work == C_WorkState_ForceFClrD){
+  99   3            g_Force_ClrTimer--;
+ 100   3          }
+ 101   2        }
+ 102   1        /*假日冲洗时间*/
+ 103   1        if (g_Holiday_ClrTimer){
+ 104   2          if (g_State_Work == C_WorkState_HolidayClr){
+ 105   3            g_Holiday_ClrTimer--;
+ 106   3            if (g_Holiday_ClrTimer == 0)
+ 107   3            {
+ 108   4              f_8h_holiday_en = 1;
+ 109   4              f_HolidayClr = 0;    //鲜活水产生的冲洗
+ 110   4              f_NouseClr = 0;       //简易回流
+ 111   4            }
+ 112   3          }
+ 113   2        }
+ 114   1        /*超时停机*/
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 3   
+
+ 115   1        if ((g_State_Work == C_WorkState_Water) || (g_State_Work == C_WorkState_FClrWarn)){
+ 116   2          /*制水超时计时*/
+ 117   2          g_WaterTime_cnt++;    
+ 118   2        }   
+ 119   1        /*自清洁冲洗*/
+ 120   1        if (g_State_Work == C_WorkState_Water){
+ 121   2          s_WorkWaterAddTime++;
+ 122   2      
+ 123   2          /*清待机计时*/
+ 124   2          s_WorkNouse_min = 0;
+ 125   2          s_WorkNouse_1s = 0;
+ 126   2        }
+ 127   1        else{
+ 128   2          if (f_HolidayNouse_10min){
+ 129   3            s_HolidayNouseT_cnt++;
+ 130   3          }
+ 131   2          else {
+ 132   3            s_WorkNouse_1s++;
+ 133   3          }   
+ 134   2        }
+ 135   1      }
+ 136          
+ 137          /**
+ 138          *@ Description:主函数里面调用工作状态
+ 139          * @param req - none
+ 140          * @param ind - none
+ 141          * @return none
+ 142          */
+ 143          void WorkScan_mainloop(void)
+ 144          {
+ 145   1        /*工作指令*/
+ 146   1        Work_RoCmd();
+ 147   1        /*工作指令*/
+ 148   1        s_WorkScan_20ms++;
+ 149   1        if(s_WorkScan_20ms >= 2)
+ 150   1        {
+ 151   2          s_WorkScan_20ms = 0;
+ 152   2          if ((g_Error_Flag & cf_Error_Work) || g_F_RX_Error)
+ 153   2          {//有故障
+ 154   3            Work_Off();
+ 155   3            g_State_Work = C_WorkState_Stop;
+ 156   3            /*关闭净水的出水阀*/
+ 157   3            P_CLEAN_VALVE_OFF;          
+ 158   3          }
+ 159   2          else if (g_KeyType & FACTORYSET_OK)
+ 160   2          {//恢复出厂设置
+ 161   3            Work_Off();
+ 162   3            g_State_Work = C_WorkState_Stop;
+ 163   3            /*关闭净水的出水阀*/
+ 164   3            P_CLEAN_VALVE_OFF;      
+ 165   3          }
+ 166   2          else if (!g_f_3S_stop)
+ 167   2          {//上点3S停机
+ 168   3            Work_Off();
+ 169   3            g_State_Work = C_WorkState_Stop;
+ 170   3            /*关闭净水的出水阀*/
+ 171   3            P_CLEAN_VALVE_OFF;      
+ 172   3          }
+ 173   2          else if (g_TestMode_Step == C_FacTest_TDSOUT)
+ 174   2          {//为了测试出水的TDS值
+ 175   3            Work_Off();
+ 176   3            g_State_Work = C_WorkState_Water;
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 4   
+
+ 177   3          }     
+ 178   2          else
+ 179   2          {//正常冲洗动作
+ 180   3            switch(g_Cmd_Work)
+ 181   3            {
+ 182   4              case C_WorkState_Stop:
+ 183   4                Work_Off();
+ 184   4                g_State_Work = C_WorkState_Stop;          
+ 185   4                break;
+ 186   4              case C_WorkState_ForceFClrD:
+ 187   4                Work_ForceFClrD();
+ 188   4                break;
+ 189   4              case C_WorkState_RstFClrB:
+ 190   4                Work_RstFClrB();
+ 191   4                break;
+ 192   4              case C_WorkState_FClrWarn:
+ 193   4                Work_ROFClrWarn();
+ 194   4                break;
+ 195   4              case C_WorkState_HolidayClr:
+ 196   4                Work_HolidayClr();
+ 197   4                break;
+ 198   4              case C_WorkState_Water:
+ 199   4                Work_Water();
+ 200   4                break;
+ 201   4              default:
+ 202   4                Work_Off();
+ 203   4                g_State_Work = C_WorkState_WaterFull;
+ 204   4                break;
+ 205   4            }
+ 206   3            /*开生活水*/
+ 207   3            if (g_State_SW & WorkStateB0_ClenWat_SW)
+ 208   3            {//净水器开
+ 209   4              P_CLEAN_VALVE_ON;
+ 210   4            }
+ 211   3            else
+ 212   3            {
+ 213   4              P_CLEAN_VALVE_OFF;
+ 214   4            }
+ 215   3          }   
+ 216   2        }
+ 217   1      }
+ 218          
+ 219          /**
+ 220          *@ Description:执行什么指令
+ 221          * @param req - none
+ 222          * @param ind - none
+ 223          * @return none
+ 224          */
+ 225          void Work_RoCmd(void)
+ 226          {
+ 227   1        /*厂测板操作跳过冲洗时间*/
+ 228   1        /*按键操作跳过冲洗*/
+ 229   1        if (g_KeyType & SKIPWASH_OK)
+ 230   1        {
+ 231   2          g_KeyType &= ~SKIPWASH_OK;
+ 232   2          f_Swap_Clr = 1;   
+ 233   2        }
+ 234   1        if ((g_FilterAcc_CMD & C_Disp_AccTF) == C_Disp_AccTF){
+ 235   2          /*产测板长按左键加右键3S*/
+ 236   2         f_Swap_Clr = 1;      
+ 237   2        }
+ 238   1        /*跳过冲洗*/
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 5   
+
+ 239   1        if (f_Swap_Clr){
+ 240   2          f_Swap_Clr = 0;
+ 241   2          g_Force_ClrTimer = 0;
+ 242   2          g_Holiday_ClrTimer = 0;
+ 243   2          g_FilterClrTimer = 0;
+ 244   2          g_FClrWarnTimer = 0;
+ 245   2        }
+ 246   1        /**/
+ 247   1        if (g_Force_ClrTimer > 0){
+ 248   2          /*强制RO膜冲洗*/
+ 249   2          g_Cmd_Work = C_WorkState_ForceFClrD;
+ 250   2          g_FilterClrTimer = 0;
+ 251   2        }
+ 252   1        else if (g_Holiday_ClrTimer > 0){
+ 253   2          /*假日阀冲洗*/
+ 254   2          g_Cmd_Work = C_WorkState_HolidayClr;
+ 255   2        }
+ 256   1        else if (g_FilterClrTimer > 0){
+ 257   2          /*RO膜冲洗20S*/
+ 258   2          if (g_FClrWarnTimer > 0){
+ 259   3            if (g_State_Work == C_WorkState_Water){
+ 260   4              g_Cmd_Work = C_WorkState_FClrWarn;
+ 261   4            }
+ 262   3            else if ((g_State_Work == C_WorkState_WaterFull) || (g_State_Work == C_WorkState_Stop)){
+ 263   4              g_Cmd_Work = C_WorkState_RstFClrB;
+ 264   4            }
+ 265   3            else if (g_State_Work == C_WorkState_HolidayClr){
+ 266   4              g_Cmd_Work = C_WorkState_RstFClrB;
+ 267   4            }
+ 268   3            else{
+ 269   4              g_Cmd_Work = g_Cmd_Work;
+ 270   4            }
+ 271   3          }
+ 272   2          else{
+ 273   3            g_Cmd_Work = C_WorkState_RstFClrB;
+ 274   3          }
+ 275   2        }
+ 276   1        else if (g_FClrWarnTimer > 0){
+ 277   2          /*龙头冲洗提醒*/
+ 278   2          g_Cmd_Work = C_WorkState_FClrWarn;
+ 279   2        }
+ 280   1        else{
+ 281   2          /*制水*/
+ 282   2          g_Cmd_Work = C_WorkState_Water;
+ 283   2        }
+ 284   1        /*冲洗动作判断*/
+ 285   1        if (s_WorkWaterAddTime >= C_WorkAddTime_2h)
+ 286   1        {/*累积制水*/
+ 287   2          s_WorkWaterAddTime = 0;
+ 288   2      //    g_FilterClrTimer = C_WorkClrTimer_20s;
+ 289   2        }
+ 290   1        /*回流冲洗功能*/
+ 291   1        if (s_HolidayNouseT_cnt >= C_HolidayNouseT_10min)
+ 292   1        {//计时10分钟
+ 293   2          s_HolidayNouseT_cnt = 0;
+ 294   2          f_HolidayNouse_10min = 0;
+ 295   2          if (TDSIN_Param.TDS_Value < 100)
+ 296   2          {
+ 297   3            g_Holiday_ClrTimer = C_WorkHolidayTimer_60S;
+ 298   3          }
+ 299   2          else
+ 300   2          {
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 6   
+
+ 301   3            g_Holiday_ClrTimer = C_WorkHolidayTimer_120S;     
+ 302   3          }
+ 303   2          g_WIFIFLASH_f.bits.b_flash_holyclr = 1; 
+ 304   2          f_HolidayClr = 1; 
+ 305   2        }
+ 306   1        /*屏蔽回流功能*/
+ 307   1        if (g_KeyType & SHIELDHOLYCLR_OK)
+ 308   1        {
+ 309   2          s_HolidayNouseT_cnt = 0;
+ 310   2          f_HolidayNouse_10min = 0;
+ 311   2          if (f_HolidayClr)
+ 312   2          {
+ 313   3            f_HolidayClr = 0;
+ 314   3            g_Holiday_ClrTimer = 0;
+ 315   3            g_WIFIFLASH_f.bits.b_flash_holyclr = 0;     
+ 316   3          }
+ 317   2        }
+ 318   1        
+ 319   1        if (g_State_Work == C_WorkState_FClrWarn)
+ 320   1        {
+ 321   2          s_HolidayNouseT_cnt = 0;
+ 322   2          f_8h_holiday_en = 0;
+ 323   2          s_WorkNouse_min = 0;
+ 324   2          f_HolidayClr = 0;    //鲜活水产生的冲洗
+ 325   2          f_NouseClr = 0;      //简易回流   
+ 326   2        }
+ 327   1        else if (g_State_Work == C_WorkState_RstFClrB)
+ 328   1        {
+ 329   2          s_HolidayNouseT_cnt = 0;
+ 330   2          f_HolidayNouse_10min = 1; 
+ 331   2          f_HolidayClr = 0;    //鲜活水产生的冲洗
+ 332   2          f_NouseClr = 0;       //简易回流    
+ 333   2        }
+ 334   1        /*龙头反馈信号处理，当接收到龙头打开的时候清楚假日冲洗*/
+ 335   1      //  if ((g_Tap_SW & C_TAPSW_CHK_EN) && (g_Tap_SW & C_TAPSW_ON_OFF) && (g_State_SW&WorkStateB0_SWH))
+ 336   1        if (g_State_Work == C_WorkState_Water)
+ 337   1        {
+ 338   2          s_HolidayNouseT_cnt = 0;
+ 339   2          f_HolidayNouse_10min = 1;
+ 340   2          g_Holiday_ClrTimer = 0;
+ 341   2          f_8h_holiday_en = 0;
+ 342   2          f_HolidayClr = 0;    //鲜活水产生的冲洗
+ 343   2          f_NouseClr = 0;       //简易回流    
+ 344   2        }
+ 345   1        
+ 346   1        /*频繁启停的超过一段时间之后清掉回流的标志时间*/
+ 347   1        if (F_WorkTime_En){
+ 348   2          if (s_BumpOnOfftime_cnt >= c_Freq3min_Time)
+ 349   2          {//清回流计时
+ 350   3            s_HolidayNouseT_cnt = 0;
+ 351   3            f_8h_holiday_en = 0;
+ 352   3          }
+ 353   2        }
+ 354   1        /*自清洁冲洗功能*/
+ 355   1        if (s_WorkNouse_1s >= 60)
+ 356   1        {//1min时基
+ 357   2          s_WorkNouse_1s = 0;
+ 358   2      //    if (f_8h_holiday_en)
+ 359   2      //    {//8小时回流计时使能
+ 360   2            s_WorkNouse_min++;
+ 361   2            if (s_WorkNouse_min >= C_WorkNouse_8h)
+ 362   2            {//12小时未制水，回流冲洗
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 7   
+
+ 363   3              s_WorkNouse_min = 0;
+ 364   3              g_Holiday_ClrTimer = C_WorkHolidayTimer_60S;
+ 365   3              f_8h_holiday_en = 0;
+ 366   3              f_NouseClr = 1;
+ 367   3              g_WIFIFLASH_f.bits.b_flash_nouseclr = 1;        
+ 368   3            }
+ 369   2      //    }
+ 370   2        }
+ 371   1        
+ 372   1        /*屏蔽简易回流*/
+ 373   1        if (g_KeyType & SHIELDNOUSERCLR_OK)
+ 374   1        {
+ 375   2          f_8h_holiday_en = 0;
+ 376   2          s_WorkNouse_min = 0;
+ 377   2          s_WorkNouse_1s = 0;   
+ 378   2          if (f_NouseClr)
+ 379   2          {
+ 380   3            f_NouseClr = 0;
+ 381   3            g_Holiday_ClrTimer = 0;
+ 382   3            g_WIFIFLASH_f.bits.b_flash_nouseclr = 0;
+ 383   3          }
+ 384   2        }
+ 385   1      }
+ 386          
+ 387          /**
+ 388          *@ Description:制水动作
+ 389          * @param req - none
+ 390          * @param ind - none
+ 391          * @return none
+ 392          */
+ 393          void Work_Water(void)
+ 394          {
+ 395   1        if(g_State_SW & WorkStateB0_SWH)
+ 396   1        {//有高压开关信号
+ 397   2          if (g_State_SW & WorkStateB0_SWL)
+ 398   2          {
+ 399   3            Work_On();
+ 400   3      //      P_CTRL_UV_ON;
+ 401   3            P_PURE_VALVE_ON;
+ 402   3            P_WAST_VALVE_OFF;
+ 403   3            P_GARRETNIGHT_VALVE_OFF;
+ 404   3            g_State_Work = C_WorkState_Water;     
+ 405   3          }
+ 406   2          else
+ 407   2          {
+ 408   3            if(F_WaterLackWarn)
+ 409   3            {
+ 410   4              Work_Off();
+ 411   4              g_State_Work = C_WorkState_WaterLack;
+ 412   4            }
+ 413   3          }
+ 414   2        }
+ 415   1        else
+ 416   1        {//没有高压开关信号 
+ 417   2          Work_Off();
+ 418   2          g_State_Work = C_WorkState_WaterFull;
+ 419   2        } 
+ 420   1      }
+ 421          
+ 422          /**
+ 423          *@ Description:上电冲洗
+ 424          * @param req - none
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 8   
+
+ 425          * @param ind - none
+ 426          * @return none
+ 427          */
+ 428          void Work_RstFClrB(void)
+ 429          {
+ 430   1        if (g_State_SW & WorkStateB0_SWH)
+ 431   1        {
+ 432   2          Work_Water();
+ 433   2        }
+ 434   1        else if (g_State_SW & WorkStateB0_ClenWat_SW)
+ 435   1        {
+ 436   2          Work_Off();
+ 437   2          g_State_Work = C_WorkState_WaterFull;     
+ 438   2        } 
+ 439   1        else
+ 440   1        {
+ 441   2          if (g_State_SW & WorkStateB0_SWL)
+ 442   2          {
+ 443   3            Work_On();
+ 444   3            P_WAST_VALVE_ON;
+ 445   3      //      P_CTRL_UV_OFF;
+ 446   3            P_PURE_VALVE_OFF;
+ 447   3            P_GARRETNIGHT_VALVE_OFF;
+ 448   3            
+ 449   3            g_State_Work = C_WorkState_RstFClrB;
+ 450   3          }
+ 451   2          else
+ 452   2          {
+ 453   3            if(F_WaterLackWarn)
+ 454   3            {
+ 455   4              Work_Off();
+ 456   4              g_State_Work = C_WorkState_WaterLack;       
+ 457   4            }
+ 458   3            else if (g_State_Work == C_WorkState_Water)
+ 459   3            {
+ 460   4              Work_On();
+ 461   4              P_WAST_VALVE_ON;
+ 462   4      //        P_CTRL_UV_OFF;
+ 463   4              P_GARRETNIGHT_VALVE_OFF;        
+ 464   4              g_State_Work = C_WorkState_RstFClrB;        
+ 465   4            }
+ 466   3          }
+ 467   2        }
+ 468   1      }
+ 469          /**
+ 470          *@ Description:强制冲洗
+ 471          * @param req - none
+ 472          * @param ind - none
+ 473          * @return none
+ 474          */
+ 475          void Work_ForceFClrD(void)
+ 476          {
+ 477   1        if (g_State_SW & WorkStateB0_SWL)
+ 478   1        {
+ 479   2          if (g_State_SW & WorkStateB0_SWH)
+ 480   2          {
+ 481   3            if (g_FClrWarnTimer)
+ 482   3            {
+ 483   4              Work_ROFClrWarn();
+ 484   4            }
+ 485   3            else
+ 486   3            {
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 9   
+
+ 487   4              Work_Water();       
+ 488   4            }
+ 489   3          }
+ 490   2          else if (g_State_SW & WorkStateB0_ClenWat_SW)
+ 491   2          {
+ 492   3            Work_Off();
+ 493   3            g_State_Work = C_WorkState_WaterFull;     
+ 494   3          }
+ 495   2          else
+ 496   2          {
+ 497   3            Work_On();
+ 498   3            P_WAST_VALVE_ON;
+ 499   3        //    P_CTRL_UV_OFF;
+ 500   3            P_PURE_VALVE_OFF;
+ 501   3            P_GARRETNIGHT_VALVE_OFF;
+ 502   3            g_State_Work = C_WorkState_ForceFClrD;      
+ 503   3          }   
+ 504   2        }
+ 505   1        else
+ 506   1        {
+ 507   2          if(F_WaterLackWarn)
+ 508   2          {
+ 509   3            Work_Off();
+ 510   3            g_State_Work = C_WorkState_WaterLack;       
+ 511   3          }   
+ 512   2        }
+ 513   1      }
+ 514          /**
+ 515          *@ Description:龙头冲洗
+ 516          * @param req - none
+ 517          * @param ind - none
+ 518          * @return none
+ 519          */
+ 520          void Work_ROFClrWarn(void)
+ 521          {
+ 522   1        if(g_State_SW & WorkStateB0_SWH)
+ 523   1        {//高压开关
+ 524   2          if (g_State_SW & WorkStateB0_SWL)
+ 525   2          {//低压开关
+ 526   3            P_WAST_VALVE_OFF;
+ 527   3            P_GARRETNIGHT_VALVE_OFF;
+ 528   3      //      P_CTRL_UV_OFF;
+ 529   3            P_PURE_VALVE_ON;
+ 530   3            Work_On();
+ 531   3            g_State_Work = C_WorkState_FClrWarn;
+ 532   3          }
+ 533   2          else
+ 534   2          {
+ 535   3            if (F_WaterLackWarn)
+ 536   3            {
+ 537   4              Work_Off();
+ 538   4              g_State_Work = C_WorkState_WaterLack;       
+ 539   4            }
+ 540   3            else
+ 541   3            {
+ 542   4              if(g_State_Work == C_WorkState_Water)
+ 543   4              {
+ 544   5                  P_WAST_VALVE_OFF;
+ 545   5                  P_GARRETNIGHT_VALVE_OFF;
+ 546   5      //            P_CTRL_UV_OFF;
+ 547   5                  P_PURE_VALVE_ON;
+ 548   5                  Work_On();            
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 10  
+
+ 549   5                  g_State_Work = C_WorkState_FClrWarn;          
+ 550   5              }
+ 551   4            }
+ 552   3          }
+ 553   2        }
+ 554   1        else
+ 555   1        {
+ 556   2          Work_Off();
+ 557   2          g_State_Work = C_WorkState_WaterFull;   
+ 558   2        }
+ 559   1      }
+ 560          
+ 561          /**
+ 562          *@ Description:回流冲洗
+ 563          * @param req - none
+ 564          * @param ind - none
+ 565          * @return none
+ 566          */
+ 567          void Work_HolidayClr(void)
+ 568          {
+ 569   1        if (F_WaterLackWarn)
+ 570   1        {
+ 571   2          Work_Off();
+ 572   2          g_State_Work = C_WorkState_WaterLack;       
+ 573   2        }
+ 574   1        else
+ 575   1        {
+ 576   2      //    if ((g_Tap_SW & C_TAPSW_CHK_EN) && (g_Tap_SW & C_TAPSW_ON_OFF) && (g_State_SW&WorkStateB0_SWH)){
+ 577   2          if(g_State_SW&WorkStateB0_SWH){
+ 578   3            Work_Water();
+ 579   3          }
+ 580   2          else if (g_State_SW & WorkStateB0_ClenWat_SW)
+ 581   2          {
+ 582   3            Work_Off();
+ 583   3            g_State_Work = C_WorkState_WaterFull;     
+ 584   3          }
+ 585   2          else
+ 586   2          {/*执行回流冲洗*/
+ 587   3            P_GARRETNIGHT_VALVE_ON;
+ 588   3      //      P_CTRL_UV_OFF;
+ 589   3            P_PURE_VALVE_OFF;
+ 590   3            P_WAST_VALVE_OFF;
+ 591   3            Work_On();
+ 592   3            g_State_Work = C_WorkState_HolidayClr;
+ 593   3          }
+ 594   2        }
+ 595   1      }
+ 596          
+ 597          /**
+ 598          *@ Description:泵开启时间
+ 599          * @param req - none
+ 600          * @param ind - none
+ 601          * @return none
+ 602          */
+ 603          void Work_On(void)
+ 604          {
+ 605   1      //  P_IN_VALVE_ON;
+ 606   1        s_WorkOffTimer_cnt = 0;
+ 607   1      //  s_WorkOnTimer_cnt++;
+ 608   1      //  if (s_WorkOnTimer_cnt >= C_MOTORWAITONTIME)
+ 609   1      //  {//延时开泵
+ 610   1      //    s_WorkOnTimer_cnt = C_MOTORWAITONTIME;
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 11  
+
+ 611   1          P_RO_BUMP_ON;
+ 612   1      //  }
+ 613   1      }
+ 614          /**
+ 615          *@ Description:延时关泵
+ 616          * @param req - none
+ 617          * @param ind - none
+ 618          * @return none
+ 619          */
+ 620          void Work_Off(void)
+ 621          {
+ 622   1        P_RO_BUMP_OFF;
+ 623   1      //  P_CTRL_UV_OFF;
+ 624   1        s_WorkOnTimer_cnt = 0;
+ 625   1        s_WorkOffTimer_cnt++;
+ 626   1        if (s_WorkOffTimer_cnt >= C_MOTORWAITOFFTIME)
+ 627   1        {//延时关阀
+ 628   2          s_WorkOffTimer_cnt = C_MOTORWAITOFFTIME;
+ 629   2      //    P_IN_VALVE_OFF;
+ 630   2          P_WAST_VALVE_OFF;
+ 631   2          P_GARRETNIGHT_VALVE_OFF;
+ 632   2          /*增加关闭纯水出水阀*/
+ 633   2          P_PURE_VALVE_OFF;
+ 634   2        }
+ 635   1      }
+ 636          
+ 637          /*
+ 638          *@description:厂测板手动控制电磁阀
+ 639          *@param:none
+ 640          *@param:none
+ 641          *@return:none
+ 642          };
+ 643          */
+ 644          void WorkHandle_Control(uint8_t fact_step)
+ 645          {
+ 646   1        switch (fact_step){
+ 647   2          case C_FacTest_ValveIN:
+ 648   2            /*进水阀*/
+ 649   2      //      P_IN_VALVE_ON;
+ 650   2            P_RO_BUMP_ON;
+ 651   2      //      P_CTRL_UV_OFF;
+ 652   2            P_WAST_VALVE_OFF;
+ 653   2            P_GARRETNIGHT_VALVE_OFF;
+ 654   2            P_CLEAN_VALVE_OFF;
+ 655   2            P_PURE_VALVE_OFF;   
+ 656   2          break;
+ 657   2          case C_FacTest_ValveOut:
+ 658   2            /*废水阀*/
+ 659   2            P_WAST_VALVE_ON;
+ 660   2            P_RO_BUMP_OFF;
+ 661   2            P_GARRETNIGHT_VALVE_OFF;
+ 662   2            P_CLEAN_VALVE_OFF;
+ 663   2            P_PURE_VALVE_OFF;     
+ 664   2      //      P_CTRL_UV_OFF;
+ 665   2      //      P_IN_VALVE_OFF;
+ 666   2          break;
+ 667   2          case C_FacTest_ValveWa:
+ 668   2            /*回流阀*/
+ 669   2             P_GARRETNIGHT_VALVE_ON;
+ 670   2      //      P_CTRL_UV_ON;
+ 671   2            P_RO_BUMP_OFF;
+ 672   2            P_WAST_VALVE_OFF;
+C51 COMPILER V9.54   APP_WORK_STATUES                                                      08/01/2024 11:26:07 PAGE 12  
+
+ 673   2            P_CLEAN_VALVE_OFF;
+ 674   2            P_PURE_VALVE_OFF;     
+ 675   2      //      P_IN_VALVE_OFF;     
+ 676   2          break;
+ 677   2          case C_FacTest_ValveD:
+ 678   2            /*测试纯水阀*/
+ 679   2            P_PURE_VALVE_ON;
+ 680   2      //      P_IN_VALVE_OFF;
+ 681   2            P_RO_BUMP_OFF;
+ 682   2      //      P_CTRL_UV_OFF;
+ 683   2            P_WAST_VALVE_OFF;
+ 684   2            P_GARRETNIGHT_VALVE_OFF;
+ 685   2            P_CLEAN_VALVE_OFF;      
+ 686   2          break;
+ 687   2          case C_FacTest_ValveE:
+ 688   2            /*测试生活水阀*/
+ 689   2            P_CLEAN_VALVE_ON;
+ 690   2            P_RO_BUMP_OFF;
+ 691   2      //      P_IN_VALVE_OFF;
+ 692   2      //      P_CTRL_UV_OFF;
+ 693   2            P_WAST_VALVE_OFF;
+ 694   2            P_GARRETNIGHT_VALVE_OFF;
+ 695   2            P_PURE_VALVE_OFF;         
+ 696   2          break;
+ 697   2          case C_FacTest_Motor:
+ 698   2            /*测试泵*/
+ 699   2            P_RO_BUMP_ON;
+ 700   2      //      P_IN_VALVE_OFF;
+ 701   2      //      P_CTRL_UV_OFF;
+ 702   2            P_WAST_VALVE_OFF;
+ 703   2            P_GARRETNIGHT_VALVE_OFF;
+ 704   2          break;    
+ 705   2          default:
+ 706   2            /*进水阀*/
+ 707   2      //      P_IN_VALVE_ON;
+ 708   2            P_RO_BUMP_OFF;
+ 709   2      //      P_CTRL_UV_OFF;
+ 710   2            P_WAST_VALVE_OFF;
+ 711   2            P_GARRETNIGHT_VALVE_OFF;      
+ 712   2          break;
+ 713   2        } 
+ 714   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1339    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     21    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      9    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

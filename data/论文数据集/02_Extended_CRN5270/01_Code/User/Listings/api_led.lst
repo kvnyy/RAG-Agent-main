@@ -1,0 +1,207 @@
+C51 COMPILER V9.54   API_LED                                                               08/01/2024 11:26:13 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_LED
+OBJECT MODULE PLACED IN .\Objects\api_led.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_led.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Libra
+                    -ries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librar
+                    -ies\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_led.lst) TABS(2) OBJECT(.\Objects\api_led.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: api_led.c
+   4          Author: 
+   5          Version: V00
+   6          Description:LED灯扫描驱动
+   7          
+   8          Others:
+   9          Log:20201130 初版
+  10          *************************************************/
+  11          /*include---------------------------------------*/
+  12          #include "..\USER_HALL\inc\api_led.h"
+  13          /*define----------------------------------------*/
+  14          #define LEDDRV_TIMEBASE_MS  (1)         //1MS中断中调用
+  15          
+  16          /*globle variable-------------------------------*/
+  17          xdata LED_DISP1_T g_LEDdis_1 = {0x00};  //显示板上的灯
+  18          xdata LED_DISP2_T g_LEDdis_2 = {0x00};  //显示板上的灯
+  19          xdata TAP_DISP_T g_LEDdis_Tap = {0x00}; //龙头板上的灯
+  20          /*private variable------------------------------*/
+  21          
+  22          /*function--------------------------------------*/
+  23          
+  24          //==============================================================================//
+  25          /*
+  26          *@Function  : LED_Drv_Out_fun
+  27          *@Description : LED驱动输出函数
+  28          *@param in  : 
+  29          *@param   : 
+  30          *@return  : 
+  31          */
+  32          //==============================================================================//
+  33          void LED_Drv_Out_fun(void)
+  34          {
+  35   1        //------Led.cfb.dis------//
+  36   1        if (g_LEDdis_1.bits.b_Led_cfb)
+  37   1        {
+  38   2          P_LED_CF_B_ON;
+  39   2        }
+  40   1        else
+  41   1        {
+  42   2          P_LED_CF_B_OFF;
+  43   2        }
+  44   1        //------Led.cfg.dis------//
+  45   1        if (g_LEDdis_1.bits.b_Led_cfg)
+  46   1        {
+  47   2          P_LED_CF_G_ON;
+  48   2        }
+  49   1        else
+  50   1        {
+  51   2          P_LED_CF_G_OFF;
+  52   2        } 
+  53   1        //------Led.cfr.dis------//
+C51 COMPILER V9.54   API_LED                                                               08/01/2024 11:26:13 PAGE 2   
+
+  54   1        if (g_LEDdis_1.bits.b_Led_cfr)
+  55   1        {
+  56   2          P_LED_CF_R_ON;
+  57   2        }
+  58   1        else
+  59   1        {
+  60   2          P_LED_CF_R_OFF;
+  61   2        }
+  62   1        //------Led.rob.dis------//
+  63   1        if (g_LEDdis_1.bits.b_Led_rob)
+  64   1        {
+  65   2          P_LED_RO_B_ON;
+  66   2        }
+  67   1        else
+  68   1        {
+  69   2          P_LED_RO_B_OFF;
+  70   2        }
+  71   1        //------Led.rog.dis------//
+  72   1        if (g_LEDdis_1.bits.b_Led_rog)
+  73   1        {
+  74   2          P_LED_RO_G_ON;
+  75   2        }
+  76   1        else
+  77   1        {
+  78   2          P_LED_RO_G_OFF;
+  79   2        } 
+  80   1        //------Led.ror.dis------//
+  81   1        if (g_LEDdis_1.bits.b_led_ror)
+  82   1        {
+  83   2          P_LED_RO_R_ON;
+  84   2        }
+  85   1        else
+  86   1        {
+  87   2          P_LED_RO_R_OFF;
+  88   2        }
+  89   1        //------Led.erb.dis------//
+  90   1        if (g_LEDdis_2.bits.b_Led_erb)
+  91   1        {
+  92   2          P_LED_ERR_B_ON;
+  93   2        }
+  94   1        else
+  95   1        {
+  96   2          P_LED_ERR_B_OFF;
+  97   2        }
+  98   1        //------Led.erg.dis------//
+  99   1        if (g_LEDdis_2.bits.b_Led_erg)
+ 100   1        {
+ 101   2          P_LED_ERR_G_ON;
+ 102   2        }
+ 103   1        else
+ 104   1        {
+ 105   2          P_LED_ERR_G_OFF;
+ 106   2        }
+ 107   1        //------Led.err.dis------//
+ 108   1        if (g_LEDdis_2.bits.b_Led_err)
+ 109   1        {
+ 110   2          P_LED_ERR_R_ON;
+ 111   2        }
+ 112   1        else
+ 113   1        {
+ 114   2          P_LED_ERR_R_OFF;
+ 115   2        }
+C51 COMPILER V9.54   API_LED                                                               08/01/2024 11:26:13 PAGE 3   
+
+ 116   1        //------Led.wifi.dis------//
+ 117   1        if (g_LEDdis_2.bits.b_Led_wifi)
+ 118   1        {
+ 119   2          P_LED_WIFI_B_ON;
+ 120   2        }
+ 121   1        else
+ 122   1        {
+ 123   2          P_LED_WIFI_B_OFF;
+ 124   2        }
+ 125   1        //------Led.water.dis------//
+ 126   1        if (g_LEDdis_2.bits.b_Led_wat)
+ 127   1        {
+ 128   2          P_LED_WATER_B_ON;
+ 129   2        }
+ 130   1        else
+ 131   1        {
+ 132   2          P_LED_WATER_B_OFF;
+ 133   2        }   
+ 134   1      }
+ 135          
+ 136          /*
+ 137          *@description:龙头灯驱动函数
+ 138          *@param:none    
+ 139          *@param:none
+ 140          *@return:none
+ 141          };
+ 142          */
+ 143          void LED_Taps_Drv(void)
+ 144          {
+ 145   1        /*龙头蓝灯*/
+ 146   1        if (g_LEDdis_Tap.bits.b_tapled_b)
+ 147   1        {
+ 148   2          P_LED_TAP_B_ON;
+ 149   2        }
+ 150   1        else
+ 151   1        {
+ 152   2          P_LED_TAP_B_OFF;
+ 153   2        }
+ 154   1        /*龙头黄灯*/
+ 155   1        if (g_LEDdis_Tap.bits.b_tapled_g)
+ 156   1        {
+ 157   2          P_LED_TAP_Y_ON;
+ 158   2        }
+ 159   1        else
+ 160   1        {
+ 161   2          P_LED_TAP_Y_OFF;
+ 162   2        }
+ 163   1        /*龙头红灯*/
+ 164   1        if (g_LEDdis_Tap.bits.b_tapled_r)
+ 165   1        {
+ 166   2          P_LED_TAP_R_ON;
+ 167   2        }
+ 168   1        else
+ 169   1        {
+ 170   2          P_LED_TAP_R_OFF;
+ 171   2        } 
+ 172   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    182    ----
+   CONSTANT SIZE    =   ----    ----
+C51 COMPILER V9.54   API_LED                                                               08/01/2024 11:26:13 PAGE 4   
+
+   XDATA SIZE       =      3    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

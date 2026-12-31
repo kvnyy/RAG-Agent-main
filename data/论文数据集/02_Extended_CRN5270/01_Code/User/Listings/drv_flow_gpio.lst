@@ -1,0 +1,63 @@
+C51 COMPILER V9.54   DRV_FLOW_GPIO                                                         08/01/2024 11:26:17 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_FLOW_GPIO
+OBJECT MODULE PLACED IN .\Objects\drv_flow_gpio.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_flow_gpio.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\L
+                    -ibraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Li
+                    -braries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_flow_gpio.lst) TABS(2) OBJECT(.\Objects\drv_flow_gpio.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: drv_flow_gpio.c
+   4          Author: 
+   5          Version: V00
+   6          Description:流量计口的初始化
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include------------------------------------------*/
+  12          #include "..\MCU_DRV\inc\drv_flow_gpio.h"
+  13          
+  14          /*define------------------------------------------*/
+  15          /*高低压开关引脚*/
+  16          #define FLOW_PB_PININ (P_FLOW_BIT|P_INFLOW_BIT) //输入引脚
+  17          
+  18          /*private variable--------------------------------*/
+  19          
+  20          /*Private function--------------------------------*/
+  21          /**
+  22          *@ Description:流量计口初始化
+  23          * @param req - none
+  24          * @param ind - none
+  25          * @return none
+  26          */
+  27          void FLOW_IO_init(void)
+  28          {
+  29   1        /*PB2-3*/
+  30   1        DATAB &= ~FLOW_PB_PININ;  //PB.预赋值.0xff
+  31   1        TRISB |= FLOW_PB_PININ; //GPIO->out (0-out,1-in)  
+  32   1        BUS2_REG_SET(PU_PB,FLOW_PB_PININ); //PB.PU上拉 
+  33   1      }
+  34          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     13    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

@@ -1,0 +1,528 @@
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE MCU_INIT
+OBJECT MODULE PLACED IN .\Objects\MCU_Init.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE MCU_Init.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Libraries\BF7615CMXX_
+                    -XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Libraries\Peripherals\
+                    -src;..\User) DEBUG PRINT(.\Listings\MCU_Init.lst) TABS(2) OBJECT(.\Objects\MCU_Init.obj)
+
+line level    source
+
+   1          #include "Config.h"
+   2          #include "..\MCU_DRV\inc\drv_pwm2.h"
+   3          #include "..\MCU_DRV\inc\drv_uart0.h"
+   4          #include "..\MCU_DRV\inc\drv_uart1.h"
+   5          #include "..\MCU_DRV\inc\drv_uart2.h"
+   6          #include "..\MCU_DRV\inc\drv_adc.h"
+   7          #include "..\MCU_DRV\inc\drv_highlowsw.h"
+   8          #include "..\MCU_DRV\inc\drv_valve.h"
+   9          #include "..\MCU_DRV\inc\drv_flow_gpio.h"
+  10          #include "..\MCU_DRV\inc\drv_eep.h"
+  11          #include "..\MCU_DRV\inc\drv_led_gpio.h"
+  12          
+  13          /*…œµÁµƒ ±∫Ú¿˚”√∑‰√˘∆˜¿≠“ªœ¬µÁ*/
+  14          /*∂œµÁµƒ ±∫ÚµÁ—πª·ªÿ¿≠“ªœ¬*/
+  15          static uint16_t s_pwdly_a = 954;
+  16          static uint16_t s_pwdly_b = 0;
+  17          
+  18          /*…œµÁ∑‰√˘∆˜¿≠∏ﬂ*/
+  19          void pwdy_time_fun(uint16_t ms)//1--1ms@12MHz;10-10.05ms@12MHz;100-100ms@12MHz;1000-1000ms
+  20          {  
+  21   1        s_pwdly_b = ms;
+  22   1        PH7 = 1;
+  23   1        for (s_pwdly_b = ms; s_pwdly_b > 0; s_pwdly_b--)
+  24   1        {
+  25   2          for (s_pwdly_a = 954; s_pwdly_a > 0; s_pwdly_a--)
+  26   2          {
+  27   3            WDT_CTRL = 0x07;
+  28   3          } 
+  29   2        } 
+  30   1        PH7 = 0;
+  31   1      }
+  32          /**
+  33          * @fn void CFG_Check(void)
+  34          * @brief ≈‰÷√◊÷∂‘±»≈–∂œ(∂‘”¶MCU02–æ∆¨)
+  35          * @param Œﬁ
+  36          * @retval Œﬁ
+  37          */
+  38               
+  39          void CFG_Check(void)
+  40          {   
+  41   1        unsigned char i = 0;
+  42   1        unsigned char code add_cfg_Bit[14] = {0x0E,0xFF,0x1F,0xFF,0x3F,0xFF,0x3F,0x1F,0x3E,0xEF,0xFF,0xFF,0x7F,0x
+             -07};
+  43   1        unsigned int code cfg_addr[14] =     {0x81FF,0x41FF,0x41FD,0x41FB,0x41F9,0x41F7,0x41F5,0x41F3,0x41F1,0x41E
+             -F,0x81FE,0x81FD,0x41ED,0x41EB};
+  44   1        
+  45   1        EA = 0;//πÿ◊‹÷–∂œ
+  46   1        for(i = 0; i < 14;i++)
+  47   1        {
+  48   2          SPROG_CMD = 0x88;
+  49   2          SPROG_ADDR_H = cfg_addr[i]>>8;
+  50   2          SPROG_ADDR_L =  cfg_addr[i];
+  51   2          REG_ADDR = i;
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 2   
+
+  52   2          if((SPROG_RDATA&add_cfg_Bit[i]) != (REG_DATA&add_cfg_Bit[i]))
+  53   2          {
+  54   3            SOFT_RST = 0x55;  
+  55   3          } 
+  56   2        }
+  57   1        
+  58   1        
+  59   1        SPROG_CMD = 0;
+  60   1        SPROG_ADDR_H = 0;
+  61   1        SPROG_ADDR_L = 0;
+  62   1        
+  63   1        P2_XH = 0;// π”√MOVX ≤Ÿ◊˜PDATA«¯ ±£¨P2_XH«Â0
+  64   1        EA = 1;//ø™◊‹÷–∂œ 
+  65   1      }
+  66          
+  67          
+  68          /**
+  69          * @fn void Delay_Us(uint us)
+  70          * @brief —” ±Œ™º∏us
+  71          * @param us£∫ —” ±µƒŒ¢√Î ˝
+  72          * @retval Œﬁ
+  73          */
+  74          #if(DELAY_US_EN == 1)
+              #pragma message "±‡“Î£¨void Delay_Us(uint us)"  
+              void Delay_Us(uint us)//1--2.38us@12MHz;10-11.8us@12MHz;100-106us@12MHz;1000-1.045ms
+              {
+                for (; us > 0; us--)
+                { 
+                  WDT_CTRL = 0x07;
+                }   
+              }
+               
+              #endif
+  85          
+  86          /**
+  87          * @fn void Bor_Init(void)
+  88          * @brief BOR≥ı ºªØ
+  89          * @param Œﬁ
+  90          * @retval Œﬁ
+  91          */
+  92          void Bor_Init(void) 
+  93          {
+  94   1          
+  95   1          BOR_DELAY_SET(1);//0—” ±1£¨1—” ±2;(—” ±≤Œ ˝º˚πÊ∏Ò È)
+  96   1          BOR_VTH_SET(2);//BOR„–÷µ—°‘Ò:0/1:2.3V,2:2.8V,3:3.3V,4:3.7V,5/6/7:4.2V
+  97   1          
+  98   1      }
+  99          
+ 100          
+ 101          /**
+ 102          * @fn void Set_Sys_Clk(void)
+ 103          * @brief œµÕ≥ ±÷”…Ë÷√
+ 104          * @param Œﬁ
+ 105          * @retval Œﬁ
+ 106          */
+ 107          void Set_Sys_Clk(void) 
+ 108          {
+ 109   1          SYS_CLK_SET(SYS_CLK);//(0--12Mhz,1--08Mhz,2--04Mhz,3--01Mhz)
+ 110   1          SYS_CLK_ON_OFF(0);//0Œ™ø™œµÕ≥ ±÷”£¨1Œ™πÿœµÕ≥ ±÷” 
+ 111   1      }
+ 112           
+ 113          
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 3   
+
+ 114          /**
+ 115          * @fn void Pow_Delay(uint t)
+ 116          * @brief …œµÁ—” ±∫Ø ˝
+ 117          * @param t  
+ 118          * @retval Œﬁ
+ 119          */
+ 120          
+ 121          #if(POW_UP_DELAY == 1)
+              #pragma message "±‡“Î£¨void Pow_Up_Delay(uint ms)∫Ø ˝"
+              void Pow_Up_Delay(uint ms)//1--1ms@12MHz;10-10.05ms@12MHz;100-100ms@12MHz;1000-1000ms
+              {  
+                uint a = 954,b = ms;
+                #if(SWITCH_TRACEMODE == 0)  
+                #pragma message "π§◊˜ƒ£ Ω£¨ø™∆Ù…œµÁ—” ±"
+                for (b = ms; b > 0; b--)
+                {
+                  for (a = 954; a > 0; a--)
+                  {
+                    WDT_CTRL = 0x07;
+                  } 
+                } 
+                #endif
+              }
+              #endif
+ 138          
+ 139          /**
+ 140          * @fn void Delay_Ms(uint t)
+ 141          * @brief ms—” ±∫Ø ˝
+ 142          * @param t£∫  —” ±µƒ∫¡√Î ˝
+ 143          * @retval Œﬁ
+ 144          */
+ 145          
+ 146          #if ((DELAY_MS_EN == 1))
+ 147          
+ 148          #pragma message "±‡“Î£¨void Delay_Ms(uint ms)∫Ø ˝"
+*** MESSAGE C286 IN LINE 148 OF MCU_Init.c: ±‡“Î£¨void Delay_Ms(uint ms)∫Ø 
+ 149          void Delay_Ms(unsigned int ms)//1--1ms@12MHz;10-10.05ms@12MHz;100-100ms@12MHz;1000-1000ms
+ 150          {  
+ 151   1        uint a = 954,b = ms;
+ 152   1        for (b = ms; b > 0; b--)
+ 153   1        {
+ 154   2          for (a = 954; a > 0; a--)
+ 155   2          {
+ 156   3            WDT_CTRL = 0x07;
+ 157   3          } 
+ 158   2        } 
+ 159   1      }
+ 160          #endif
+ 161          
+ 162          
+ 163          /**
+ 164          * @fn void WDT_Init(void)
+ 165          * @brief ø¥√≈π∑≥ı ºªØ
+ 166          * @param Œﬁ
+ 167          * @retval Œﬁ
+ 168          */
+ 169          void WDT_Init(void)
+ 170          {
+ 171   1        #if CHIP_BF7615CMXX_XXXX
+ 172   1      
+ 173   1          EA = 0;//πÿ◊‹÷–∂œ£ª
+ 174   1          WDT_IP_CLR;//…Ë÷√WDT÷–∂œ”≈º∂Œ™µÕ£¨∏˘æ› µº ”¶‘À…Ë÷√”≈œ»º∂
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 4   
+
+ 175   1          WDT_INT_FLAG_CLR;//«Â≥˝ø¥√≈π∑÷–∂œ±Í÷æ
+ 176   1          WDT_ON_OFF(0);//Ωˆµ»”⁄0x55 ±πÿ±’ø¥√≈π∑
+ 177   1          WDT_CTRL = 7;//…Ë÷√WDT“Á≥ˆ ±º‰(0~15--18ms~2.304S)7--2.304S
+ 178   1          WDT_IE_SET; //ø™WDT÷–∂œ πƒ‹
+ 179   1          EA = 1;//ø™◊‹÷–∂œ 
+ 180   1      
+ 181   1        #endif
+ 182   1      }
+ 183          
+ 184          
+ 185          
+ 186          /**
+ 187          * @fn void Init_IO(void)
+ 188          * @brief IOø⁄≥ı ºªØ,Ω´√ª”–”√µΩµƒªÚ–¸ø’µƒIOø⁄£¨…Ë÷√Œ™IO ‰≥ˆŒ™µÕ
+ 189          * @param Œﬁ
+ 190          * @retval Œﬁ
+ 191          */
+ 192          void Init_IO(void)
+ 193          {
+ 194   1        #if (TRACEMODE == FALSE) 
+ 195   1      
+ 196   1          #if CHIP_BF7615CMXX_XXXX
+ 197   1          //IOø⁄≥ıªØ
+ 198   1          #endif
+ 199   1      
+ 200   1        #endif
+ 201   1      
+ 202   1        #if (TRACEMODE == TRUE) 
+              //    SET_PB3_IO_OUT;
+              //    SET_PB3_H;
+                #endif
+ 206   1      }
+ 207          
+ 208          /**
+ 209          * @fn void Default_Set_IO(void)
+ 210          * @brief ƒ¨»œIOø⁄…Ë÷√
+ 211          * @param Œﬁ
+ 212          * @retval Œﬁ
+ 213          */
+ 214          void Default_Set_IO(void)
+ 215          {   
+ 216   1        #if CHIP_BF7615CMXX_XXXX
+ 217   1          //…Ë÷√Œ™ ‰≥ˆ£ª
+ 218   1          //…Ë÷√Œ™…œ¿≠≤ª πƒ‹;
+ 219   1          //ƒ¨»œPC2/PC3/PE2/PE3ø⁄ø™¬©≤ª πƒ‹£ª
+ 220   1          //…Ë÷√Œ™ ‰≥ˆµÕ
+ 221   1          EA = 0;
+ 222   1        
+ 223   1          REG_ADDR = 0x17;
+ 224   1          REG_DATA = 0x00;//PA0_PU_OFF~PA3_PU_OFF
+ 225   1          DATAA = 0x00;
+ 226   1          TRISA = 0x00;
+ 227   1        
+ 228   1          REG_ADDR = 0x18;
+ 229   1          REG_DATA = 0x00;//PB0_PU~PB7_PU
+ 230   1          DATAB = 0x00;  //PB«˝∂ØLEDµ∆¿≠∏ﬂ£¨∑¿÷πÕµ¡¡
+ 231   1          TRISB = 0x00;
+ 232   1        
+ 233   1          REG_ADDR = 0x19;
+ 234   1          REG_DATA = 0x00;//PC0_PU~PC7_PU
+ 235   1          DATAC = 0x0F;
+ 236   1          TRISC = 0x00;
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 5   
+
+ 237   1          
+ 238   1          REG_ADDR = 0x1B;
+ 239   1          REG_DATA = 0x00;//PE0_PU~PE7_PU
+ 240   1          DATAE = 0xf7;
+ 241   1          TRISE = 0x00;
+ 242   1          
+ 243   1          REG_ADDR = 0x1C;
+ 244   1          REG_DATA = 0x00;//PF4_PU~PF7_PU
+ 245   1          DATAF = 0x00;
+ 246   1          TRISF = 0x00;
+ 247   1          
+ 248   1          REG_ADDR = 0x1D;
+ 249   1          REG_DATA = 0x00;//PG0_PU~PG7_PU
+ 250   1          DATAG = 0x0f;
+ 251   1          TRISG = 0x00;
+ 252   1      
+ 253   1          REG_ADDR = 0x1E;
+ 254   1          REG_DATA = 0x00;//PH0_PU~PH7_PU
+ 255   1          DATAH = 0x03;
+ 256   1          TRISH = 0x00;
+ 257   1          
+ 258   1          EA = 1;
+ 259   1            
+ 260   1        #endif
+ 261   1      }
+ 262          
+ 263          /**
+ 264          * @fn void Function_Init(void)
+ 265          * @brief π¶ƒ‹ƒ£øÈ≥ı ºªØ
+ 266          * @param Œﬁ
+ 267          * @retval Œﬁ
+ 268          */
+ 269          void Function_Init(void)
+ 270          {
+ 271   1        
+ 272   1          #ifdef TRACEMODE
+ 273   1            #if (TRACEMODE == TRUE)
+                     //µ˜ ‘ƒ£ Ω≥ı ºªØ
+                      #if CH_MAX
+                        BF7615CMXX_XXXX_Trace_Mode_Init(0x54,1);
+                      #endif
+                    #endif
+ 279   1          #endif
+ 280   1        
+ 281   1          #ifdef UART0_EN
+                    #if(UART0_EN == 1)
+                      UART0_Init();//UART0_≥ı ºªØ
+                    #endif
+                  #endif
+ 286   1          
+ 287   1          #ifdef UART1_EN
+                    #if(UART1_EN == 1)
+                      UART1_Init();//UART1_≥ı ºªØ
+                    #endif
+                  #endif
+ 292   1          
+ 293   1          #ifdef UART2_EN
+                    #if(UART2_EN == 1)  
+                      UART2_Init();//UART2_≥ı ºªØ
+                    #endif
+                  #endif
+ 298   1          
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 6   
+
+ 299   1          #ifdef ADC_IS_OPEN
+                    #if ADC_IS_OPEN
+                      ADC_Init();//ADC≥ı ºªØ
+                    #endif
+                  #endif
+ 304   1          
+ 305   1          #ifdef IDLE_MODE
+                    #if IDLE_MODE
+                      Idle_Wake_Up_Init(3000,7);//–Ë“™…Ë÷√dle_IO_Init()º∞Idle_IORecovrey()∫Ø ˝£¨≈‰∫œtimer0Ω¯––∂® ± π”√°£
+                    #endif
+                  #endif
+ 310   1          
+ 311   1          #ifdef PWM0_EN
+                    #if PWM0_EN
+                      PWM0_Set(0,PWM0_FRE,0,PWM0_PORT);//PWM0≥ı ºªØ
+                    #endif
+                  #endif
+ 316   1          
+ 317   1          #ifdef PWM1_EN
+                    #if PWM1_EN
+                      PWM1_Set(0,PWM1_FRE,0,PWM1_PORT);//PWM1≥ı ºªØ
+                    #endif
+                  #endif
+ 322   1          
+ 323   1          #ifdef PWM2_EN
+                    #if PWM2_EN
+                      PWM2_Set(0,PWM2_FRE,0);//PWM2≥ı ºªØ
+                    #endif
+                  #endif
+ 328   1            
+ 329   1            
+ 330   1          #ifdef PWM3_EN
+                    #if PWM3_EN
+                      PWM3_Set(0,PWM3_FRE,0);//PWM3≥ı ºªØ
+                    #endif
+                  #endif
+ 335   1        
+ 336   1          #ifdef TIMER0_EN
+ 337   1            #if TIMER0_EN
+ 338   1              Timer0_Init(1000);//∂® ±∆˜0≥ı ºªØ
+ 339   1            #endif
+ 340   1          #endif
+ 341   1      
+ 342   1          #ifdef TIMER1_EN
+ 343   1            #if ((TIMER1_EN == 1))
+ 344   1              Timer1_Init(185);//∂® ±∆˜1≥ı ºªØ
+ 345   1            #endif
+ 346   1          #endif
+ 347   1          
+ 348   1          #ifdef TIMER2_EN
+ 349   1            #if TIMER2_EN
+                      Timer2_Init(1,0);//∂® ±∆˜2≥ı ºªØ
+                    #endif
+ 352   1          #endif
+ 353   1          
+ 354   1          #ifdef TIMER3_EN
+ 355   1            #if TIMER3_EN
+                      Timer3_Init(1000,0);//∂® ±∆˜3≥ı ºªØ
+                    #endif
+ 358   1          #endif
+ 359   1        
+ 360   1        #ifdef ExtInt0_EN
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 7   
+
+                  #if ExtInt0_EN
+                    ExtInt0_Init(2,0x001);//Õ‚≤ø÷–∂œ0≥ı ºªØ
+                  #endif
+                #endif  
+ 365   1        
+ 366   1        #ifdef ExtInt1_EN
+                  #if ExtInt1_EN
+                    ExtInt1_Init(0);//Õ‚≤ø÷–∂œ1≥ı ºªØ
+                  #endif
+                #endif
+ 371   1        
+ 372   1        #ifdef ExtInt2_EN
+                  #if ExtInt2_EN
+                    ExtInt2_Init(0);//Õ‚≤ø÷–∂œ2≥ı ºªØ
+                  #endif
+                #endif  
+ 377   1        
+ 378   1        #ifdef ExtInt3_EN
+                  #if ExtInt3_EN
+                    ExtInt3_Init(0);//Õ‚≤ø÷–∂œ3≥ı ºªØ
+                  #endif
+                #endif  
+ 383   1        
+ 384   1        #ifdef ExtInt4_EN
+                  #if ExtInt4_EN
+                    ExtInt4_Init(0,0x000200);//0xFFFFFF//Õ‚≤ø÷–∂œ4≥ı ºªØ
+                  #endif
+                #endif
+ 389   1      
+ 390   1          #ifdef IICS_EN
+                    #if ((IICS_EN == 1) && (TRACEMODE == FALSE))
+                      IIC_Slave_Init(0XC0,1);//IIC¥”ª˙≥ı ºªØ,0-Œ™—°‘ÒPC2/3Œ™¥Æø⁄£¨1—°‘ÒPE2/3Œ™¥Æø⁄     
+                    #endif
+                  #endif
+ 395   1      
+ 396   1          
+ 397   1          #ifdef VolDet_EN
+ 398   1            #if VolDet_EN
+ 399   1              LVDT_Init();//…˝—π/Ωµ—πºÏ≤‚≥ı ºªØ
+ 400   1            #endif
+ 401   1          #endif
+ 402   1          
+ 403   1          #ifdef LED_SWITCH_EN
+                    #if LED_SWITCH_EN
+                      #if (LED_SER_ARR_EN == 1)
+                        LED_SER_Init();//LED¥Æ––µ„’Û…®√Ë≥ı ºªØ
+                      #else
+                        LED_ARR_Init();//LED––¡–µ„’Û…®√Ë≥ı ºªØ
+                      #endif
+                    #endif
+                  #endif
+ 412   1          
+ 413   1          #ifdef LCD_EN
+                    #if LCD_EN
+                        LCD_Init(1);//LCD≥ı ºªØ,0Œ™ƒ⁄≤øRC32K,1Œ™Õ‚≤øæß’Ò32768Hz/4MHz£¨2/3ƒ⁄≤øRC1MHz
+                    #endif
+                  #endif
+ 418   1          
+ 419   1          #ifdef EEPROM_EN
+                    #if (EEPROM_EN == 1)
+                      Eeprom_Init();//EEP≥ı ºªØ
+                    #endif
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 8   
+
+                  #endif
+ 424   1          
+ 425   1          #ifdef SPI_EN
+                    #if (SPI_EN == 1)
+                      SPI_Init();//SPI≥ı ºªØ
+                    #endif
+                  #endif
+ 430   1          
+ 431   1          #ifdef SNS_NUM
+ 432   1            #if SNS_NUM
+ 433   1            //CTK≥ı ºªØ 
+ 434   1              CTK_Init();
+ 435   1            #endif
+ 436   1          #endif
+ 437   1      }
+ 438          
+ 439          /**
+ 440          * @fn void MCU_Init(void)
+ 441          * @brief MUC≥ı ºªØ
+ 442          * @param Œﬁ
+ 443          * @retval Œﬁ
+ 444          */
+ 445          void MCU_Init(void)
+ 446          {  
+ 447   1        //BOR≥ı ºªØ
+ 448   1        Bor_Init();
+ 449   1        
+ 450   1        //ø¥√≈π∑≥ı ºªØ
+ 451   1        WDT_Init();
+ 452   1      
+ 453   1        //≈‰÷√∫Àπ§◊˜ ±÷”
+ 454   1        Set_Sys_Clk();
+ 455   1      
+ 456   1        //≈‰÷√◊÷∂‘±»≈–∂œ
+ 457   1        CFG_Check();
+ 458   1      
+ 459   1        //IOø⁄ƒ¨»œ…Ë÷√
+ 460   1        Default_Set_IO();
+ 461   1      
+ 462   1        //IOø⁄≥ı ºªØ
+ 463   1        Init_IO();
+ 464   1      
+ 465   1        //π¶ƒ‹∫Ø ˝≥ı ºªØ
+ 466   1        Function_Init(); 
+ 467   1        /*”√ªß≥ı ºªØ¥˙¬Î*/
+ 468   1        Led_io_init();
+ 469   1        H_L_PresureSW_IO_init();  
+ 470   1        UART0_Init();
+ 471   1        UART1_Init();
+ 472   1        UART2_Init();
+ 473   1        bump_io_init();
+ 474   1        FLOW_IO_init(); 
+ 475   1        ADC_Init();
+ 476   1        PWM2_Init();
+ 477   1        Eeprom_Init();
+ 478   1       /*”√ªß≥ı ºªØ¥˙¬Î*/
+ 479   1        pwdy_time_fun(400);
+ 480   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    365    ----
+C51 COMPILER V9.54   MCU_INIT                                                              08/01/2024 11:26:06 PAGE 9   
+
+   CONSTANT SIZE    =     42    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      4    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

@@ -1,0 +1,162 @@
+{
+  "snapshot": "woniu-v1",
+  "source_root": "D:\\Desktop\\_python\\RAG-Agent-main\\data\\论文数据集",
+  "files": [
+    {
+      "id": "WONIU-MAIN",
+      "path": "01_Core_Woniu/01_Code/MCU_MAIN/main.c",
+      "role": "code",
+      "format": "c",
+      "revision": "20260630",
+      "sha256": "879c5521b3c770fe3c6f86cc1d24fb987f82a5153cb99e52cf58c0d82244d0f6",
+      "encoding": "gbk"
+    },
+    {
+      "id": "WONIU-FILTER",
+      "path": "01_Core_Woniu/01_Code/USER_APP/src/app_filter_deal.c",
+      "role": "code",
+      "format": "c",
+      "revision": "20260630",
+      "sha256": "9e64dc14af484949ae649c1882fda5cda4ce62eca666491bcdbe0844f4b8f5de",
+      "encoding": "gbk"
+    },
+    {
+      "id": "WONIU-WORK",
+      "path": "01_Core_Woniu/01_Code/USER_APP/src/app_work_statues.c",
+      "role": "code",
+      "format": "c",
+      "revision": "20260630",
+      "sha256": "6a9bb43bd1228b0ef43cfaabb5e487c2181c597325d94f60ed1cdce63f54f4ab",
+      "encoding": "gbk"
+    },
+    {
+      "id": "WONIU-REQ",
+      "path": "01_Core_Woniu/02_Requirements/蜗牛WIFI电控需求文档.txt",
+      "role": "requirement",
+      "format": "text",
+      "revision": "V1.0",
+      "sha256": "6aab3b31c2d2422963884f968a74d405da423b48ecc43b288a23e06045cb8a6e"
+    },
+    {
+      "id": "WONIU-AT",
+      "path": "01_Core_Woniu/03_Protocols_OTA/2RTW配置指令.txt",
+      "role": "protocol",
+      "format": "text",
+      "revision": "V1.0",
+      "sha256": "7657df85f39b083a3a26392cc839786ab750004d1f1159ef7d0b38c480a2cb2a"
+    }
+  ],
+  "questions": [
+    {
+      "qid": "RQ1-WONIU-D01",
+      "question": "什么是看门狗？"
+    },
+    {
+      "qid": "RQ1-WONIU-S01",
+      "question": "main.c中哪些任务按10ms执行？"
+    },
+    {
+      "qid": "RQ1-WONIU-S02",
+      "question": "需求规定上电冲洗时间是多少？"
+    },
+    {
+      "qid": "RQ1-WONIU-S03",
+      "question": "2RTW配置指令中如何启用softAP配网？"
+    },
+    {
+      "qid": "RQ1-WONIU-M01",
+      "question": "根据需求中的上电冲洗30S定义，定位代码中上电冲洗定时器的实现"
+    }
+  ],
+  "gold": [
+    {
+      "qid": "RQ1-WONIU-D01",
+      "route_gold": "direct",
+      "needs_retrieval": false,
+      "roles": [],
+      "groups": []
+    },
+    {
+      "qid": "RQ1-WONIU-S01",
+      "route_gold": "single_hop",
+      "needs_retrieval": true,
+      "roles": [
+        "code"
+      ],
+      "groups": [
+        [
+          {
+            "source_id": "WONIU-MAIN",
+            "unit": "line",
+            "start": 84,
+            "end": 100
+          }
+        ]
+      ]
+    },
+    {
+      "qid": "RQ1-WONIU-S02",
+      "route_gold": "single_hop",
+      "needs_retrieval": true,
+      "roles": [
+        "requirement"
+      ],
+      "groups": [
+        [
+          {
+            "source_id": "WONIU-REQ",
+            "unit": "line",
+            "start": 59,
+            "end": 66
+          }
+        ]
+      ]
+    },
+    {
+      "qid": "RQ1-WONIU-S03",
+      "route_gold": "single_hop",
+      "needs_retrieval": true,
+      "roles": [
+        "protocol"
+      ],
+      "groups": [
+        [
+          {
+            "source_id": "WONIU-AT",
+            "unit": "line",
+            "start": 17,
+            "end": 20
+          }
+        ]
+      ]
+    },
+    {
+      "qid": "RQ1-WONIU-M01",
+      "route_gold": "multi_hop",
+      "needs_retrieval": true,
+      "roles": [
+        "requirement",
+        "code"
+      ],
+      "groups": [
+        [
+          {
+            "source_id": "WONIU-REQ",
+            "unit": "line",
+            "start": 59,
+            "end": 66
+          }
+        ],
+        [
+          {
+            "source_id": "WONIU-WORK",
+            "unit": "line",
+            "start": 27,
+            "end": 27
+          }
+        ]
+      ]
+    }
+  ],
+  "questions_sha256": "c24d293f4ed1636dc5158662d6f6bc48d5e28bd2859a9d912b340bfb3348962b"
+}

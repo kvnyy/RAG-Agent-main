@@ -1,0 +1,416 @@
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_FACTORY_TEST
+OBJECT MODULE PLACED IN .\Objects\app_factory_test.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_factory_test.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(
+                    -..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;.
+                    -.\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_factory_test.lst) TABS(2) OBJECT(.\Objects\app_factory_t
+                    -est.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: ui_display.c
+   4          brief 界面显示
+   5          Author: 
+   6          Version: V00
+   7          Description:
+   8          
+   9          Others:
+  10          Log:20200611 初版
+  11          *************************************************/
+  12          /*include---------------------------------------*/
+  13          #include "..\MCU_DRV\inc\drv_valve.h"
+  14          #include "..\USER_HALL\inc\api_led.h"
+  15          #include "..\USER_HALL\inc\api_adctds.h"
+  16          #include "..\USER_HALL\inc\api_uart_protocol.h"
+  17          #include "..\USER_APP\inc\app_factory_test.h"
+  18          #include "..\USER_APP\Inc\app_tds_cal.h"
+  19          #include "..\USER_APP\inc\app_work_statues.h"
+  20          #include "..\USER_APP\inc\app_error_deal.h"
+  21          #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  22          #include "..\USER_APP\Inc\app_key_deal.h"
+  23          //#include "..\USER_APP\inc\app_filter_deal.h"
+  24          //#include "..\USER_APP\inc\app_ui_display.h"
+  25          //#include "..\USER_HALL\inc\api_pwmbuzz_drv.h"
+  26          //#include "..\USER_HALL\inc\api_hlpress_sw.h"
+  27          //#include "..\USER_HALL\inc\api_flow_deal.h"
+  28          //#include "..\USER_HALL\inc\api_faucet_protocol.h"
+  29          //#include "..\USER_HALL\inc\api_faucetbuzzer_drv.h"
+  30          /*define----------------------------------------*/
+  31          #define C_ENTER_FACTIME_10S   100  //上电10S进入厂测模式
+  32          
+  33          /*Groble variable------------------------------*/
+  34          xdata uint8_t g_Autufactory_step = C_FACTEST_STP0;  //WiFi灯状态
+  35          xdata uint8_t g_test_tds_chk = 0;   //tds测试
+  36          
+  37          bit g_factory_en_f = 0;    //进入厂测使能
+  38          bit g_fac_uart_ok_f = 0;   //厂测小板的串口OK
+  39          bit g_factap_uart_ok_f = 0;   //龙头的串口OK
+  40          bit g_facwifi_uart_ok_f = 0;  //wifi的串口OK
+  41          bit g_facK1_opt_f = 0;     //K1按键操作
+  42          bit g_facK2_opt_f = 0;     //K2按键操作
+  43          bit g_facK3_opt_f = 0;     //K3按键操作
+  44          bit g_facK4_opt_f = 0;     //K4按键操作
+  45          /*Private Variable-----------------------------*/
+  46          static xdata uint8_t s_fact_time = 0; //时间计时
+  47          static xdata uint8_t s_hipresfilter_time = 0; //高压开关滤波
+  48          static xdata uint8_t s_fact_tds_chk = 0; //TDS的测试计数
+  49          static xdata uint8_t s_Fact_Enter_time = C_ENTER_FACTIME_10S; //
+  50          /**
+  51          *@ Description:进入厂测模式使能
+  52          * Factory_Enter_fun();
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 2   
+
+  53          * @param req - none
+  54          * @param ind - none
+  55          * @return none
+  56          */
+  57          void Factory_Enter_fun(void)
+  58          {
+  59   1        if (s_Fact_Enter_time)
+  60   1        {
+  61   2          s_Fact_Enter_time--;
+  62   2          if (g_TestMode_Step == C_FacTest_FacEn)
+  63   2          {
+  64   3            g_factory_en_f = 1;
+  65   3            s_Fact_Enter_time = 0;
+  66   3          }
+  67   2        }
+  68   1      }
+  69          /**
+  70          *@ Description:LED灯显示，时基100ms
+  71          * Factory_deal_MainloopFun();
+  72          * @param req - none
+  73          * @param ind - none
+  74          * @return none
+  75          */
+  76          void Factory_deal_MainloopFun(void)
+  77          {
+  78   1        xdata uint16_t d_WaterAD_temp = 0;
+  79   1        if (g_factory_en_f)
+  80   1        {//进入厂测
+  81   2          g_LEDdis_1.byte = 0;
+  82   2          g_LEDdis_2.byte = 0;
+  83   2          /*清除漏报故障，防止误触发*/
+  84   2          g_Error_Flag &= (~cf_Error3);
+  85   2          switch(g_Autufactory_step)
+  86   2          {
+  87   3            case C_FACTEST_STP0:
+  88   3              /*灯显*/
+  89   3              g_LEDdis_1.byte = 0xff;
+  90   3              g_LEDdis_2.byte = 0xff;
+  91   3              /*阀全部关闭*/
+  92   3              P_RO_BUMP_OFF;
+  93   3              P_GARRETNIGHT_VALVE_OFF;
+  94   3              P_WAST_VALVE_OFF;
+  95   3              P_PURE_VALVE_OFF;
+  96   3              P_CLEAN_VALVE_OFF;
+  97   3              s_fact_time++;
+  98   3              if (s_fact_time >= 10)
+  99   3              {//等待1S
+ 100   4                s_fact_time = 0;
+ 101   4                g_Autufactory_step = C_FACTEST_STP1;
+ 102   4              }       
+ 103   3              break;
+ 104   3            case C_FACTEST_STP1:
+ 105   3              /*版本号*/
+ 106   3              if (g_fac_uart_ok_f)
+ 107   3              {
+ 108   4                g_fac_uart_ok_f = 0;
+ 109   4                g_Autufactory_step = C_FACTEST_STP2;
+ 110   4              }
+ 111   3              break;
+ 112   3            case C_FACTEST_STP2:
+ 113   3              /*龙头串口测试*/
+ 114   3              if (g_factap_uart_ok_f)
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 3   
+
+ 115   3              {
+ 116   4                g_factap_uart_ok_f = 0;
+ 117   4                g_Autufactory_step = C_FACTEST_STP3;
+ 118   4              }
+ 119   3              break;
+ 120   3            case C_FACTEST_STP3:
+ 121   3              /*WiFi串口测试*/
+ 122   3              if (g_facwifi_uart_ok_f)
+ 123   3              {
+ 124   4                g_facwifi_uart_ok_f = 0;
+ 125   4                g_Autufactory_step = C_FACTEST_STP4;
+ 126   4              }
+ 127   3              s_fact_tds_chk = 0;
+ 128   3              break;
+ 129   3            case C_FACTEST_STP4:
+ 130   3              /*TDS检测*/
+ 131   3              g_State_Work = C_WorkState_Water; 
+ 132   3              d_WaterAD_temp = Get_WaterLeak_12bitAD();
+ 133   3              s_fact_tds_chk = 0;     
+ 134   3              if ((TDSOUT_Param.Temperature >= C_TDSTEMP_MIN_VAL) && (TDSOUT_Param.Temperature <= C_TDSTEMP_MAX_VAL
+             -))
+ 135   3              {//出水TDS温度
+ 136   4                s_fact_tds_chk |= C_TDSOUT_TEMP_OK;
+ 137   4              }
+ 138   3              if ((TDSOUT_Param.TDS_Value >= C_TDS_MIN_VAL) && (TDSOUT_Param.TDS_Value <= C_TDS_MAX_VAL))
+ 139   3              {//出水TDS温度
+ 140   4                s_fact_tds_chk |= C_TDSOUT_VAL_OK;
+ 141   4              } 
+ 142   3              if ((TDSIN_Param.Temperature >= C_TDSTEMP_MIN_VAL) && (TDSIN_Param.Temperature <= C_TDSTEMP_MAX_VAL))
+ 143   3              {//进水水TDS温度
+ 144   4                s_fact_tds_chk |= C_TDSIN_TEMP_OK;
+ 145   4              }
+ 146   3              if ((TDSIN_Param.TDS_Value >= C_TDS_MIN_VAL) && (TDSIN_Param.TDS_Value <= C_TDS_MAX_VAL))
+ 147   3              {//进水TDS温度
+ 148   4                s_fact_tds_chk |= C_TDSIN_VAL_OK;
+ 149   4              }
+ 150   3              if ((d_WaterAD_temp >= C_WATERAD_MIN) && (d_WaterAD_temp <= C_WATERAD_MAX))
+ 151   3              {//漏水保护开关
+ 152   4                s_fact_tds_chk |= C_WATAD_VAL_OK;
+ 153   4              }
+ 154   3              if (s_fact_tds_chk == C_TDSCHK_OK)
+ 155   3              {
+ 156   4                g_Autufactory_step = C_FACTEST_STP5;
+ 157   4                s_fact_tds_chk = 0;
+ 158   4                g_WaterTime_pulse = 0;
+ 159   4                g_SingClenWat_pulse = 0;
+ 160   4              }         
+ 161   3              break;
+ 162   3            case C_FACTEST_STP5:
+ 163   3              /*流量检测*/
+ 164   3              s_fact_time++;
+ 165   3              if (s_fact_time >= 20)
+ 166   3              {
+ 167   4                s_fact_time = 0;
+ 168   4                if ((g_WaterTime_pulse >= C_PURPULSE_MIN) && (g_WaterTime_pulse <= C_PURPULSE_MAX))
+ 169   4                {
+ 170   5                  s_fact_tds_chk |= 0x01;
+ 171   5                }
+ 172   4                if ((g_SingClenWat_pulse >= C_CLENPULSE_MIN) && (g_SingClenWat_pulse <= C_CLENPULSE_MAX))
+ 173   4                {
+ 174   5                  s_fact_tds_chk |= 0x02;
+ 175   5                } 
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 4   
+
+ 176   4                g_test_tds_chk = s_fact_tds_chk;
+ 177   4                if (s_fact_tds_chk == 0x03) 
+ 178   4                {
+ 179   5                  s_fact_tds_chk = 0;
+ 180   5                  g_Autufactory_step = C_FACTEST_STP6;
+ 181   5                } 
+ 182   4                else
+ 183   4                {
+ 184   5                  g_WaterTime_pulse = 0;
+ 185   5                  g_SingClenWat_pulse = 0;
+ 186   5                  s_fact_tds_chk = 0;
+ 187   5                }           
+ 188   4              }
+ 189   3              break;
+ 190   3            case C_FACTEST_STP6:
+ 191   3              /*等待按键操作*/
+ 192   3              g_LEDdis_2.bits.b_Led_wat = 1;
+ 193   3              s_fact_time++;
+ 194   3              if (s_fact_time >= 10)
+ 195   3              {
+ 196   4                s_fact_time = 0;
+ 197   4              }
+ 198   3              else if (s_fact_time >= 5)
+ 199   3              {
+ 200   4                g_LEDdis_1.bits.b_Led_rog = 1;
+ 201   4              }
+ 202   3              else 
+ 203   3              {
+ 204   4                g_LEDdis_1.bits.b_led_ror = 1;
+ 205   4              }
+ 206   3              /*K1操作*/
+ 207   3              if (g_facK1_opt_f)
+ 208   3              {
+ 209   4                g_facK1_opt_f = 0;
+ 210   4                s_fact_time = 0;
+ 211   4                g_Autufactory_step = C_FACTEST_STP7;
+ 212   4              }
+ 213   3              break;              
+ 214   3            case C_FACTEST_STP7:
+ 215   3              /*K1按键操作*/
+ 216   3              g_LEDdis_2.bits.b_Led_wat = 1;
+ 217   3              g_LEDdis_1.bits.b_Led_rob = 1;
+ 218   3              s_fact_time++;
+ 219   3              if (s_fact_time >= 10)
+ 220   3              {
+ 221   4                s_fact_time = 0;
+ 222   4              }
+ 223   3              else if (s_fact_time >= 5)
+ 224   3              {
+ 225   4                g_LEDdis_1.bits.b_Led_cfg = 1;
+ 226   4              }
+ 227   3              else 
+ 228   3              {
+ 229   4                g_LEDdis_1.bits.b_Led_cfr = 1;
+ 230   4              }
+ 231   3              /*K2操作*/
+ 232   3              if (g_facK2_opt_f)
+ 233   3              {
+ 234   4                g_facK2_opt_f = 0;
+ 235   4                s_fact_time = 0;
+ 236   4                g_Autufactory_step = C_FACTEST_STP8;
+ 237   4              }       
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 5   
+
+ 238   3              break;
+ 239   3            case C_FACTEST_STP8:
+ 240   3              /*K2按键操作*/
+ 241   3              g_LEDdis_2.bits.b_Led_wat = 1;
+ 242   3              g_LEDdis_1.bits.b_Led_rob = 1;
+ 243   3              g_LEDdis_1.bits.b_Led_cfb = 1;
+ 244   3              s_fact_time++;
+ 245   3              if (s_fact_time >= 10)
+ 246   3              {
+ 247   4                s_fact_time = 0;
+ 248   4              }
+ 249   3              else if (s_fact_time >= 5)
+ 250   3              {
+ 251   4                g_LEDdis_2.bits.b_Led_erg = 1;
+ 252   4              }
+ 253   3              else 
+ 254   3              {
+ 255   4                g_LEDdis_2.bits.b_Led_err = 1;
+ 256   4              }
+ 257   3              /*K3操作*/
+ 258   3              if (g_facK3_opt_f)
+ 259   3              {
+ 260   4                g_facK3_opt_f = 0;
+ 261   4                s_fact_time = 0;
+ 262   4                g_Autufactory_step = C_FACTEST_STP9;
+ 263   4              }       
+ 264   3              break;  
+ 265   3            case C_FACTEST_STP9:
+ 266   3              /*K3按键操作*/
+ 267   3              g_LEDdis_2.bits.b_Led_wat = 1;
+ 268   3              g_LEDdis_1.bits.b_Led_rob = 1;
+ 269   3              g_LEDdis_1.bits.b_Led_cfb = 1;
+ 270   3              g_LEDdis_2.bits.b_Led_erb = 1;
+ 271   3              s_fact_time++;
+ 272   3              if (s_fact_time >= 10)
+ 273   3              {
+ 274   4                s_fact_time = 0;
+ 275   4              }
+ 276   3              else if (s_fact_time >= 5)
+ 277   3              {
+ 278   4                g_LEDdis_2.bits.b_Led_wifi = 1;
+ 279   4              }
+ 280   3              /*K4操作*/
+ 281   3              if (g_facK4_opt_f)
+ 282   3              {
+ 283   4                g_facK4_opt_f = 0;
+ 284   4                s_fact_time = 0;
+ 285   4                g_Autufactory_step = C_FACTEST_STP10;
+ 286   4              }     
+ 287   3              break;  
+ 288   3            case C_FACTEST_STP10:
+ 289   3              /*K4按键操作*/      
+ 290   3              g_LEDdis_2.bits.b_Led_wat = 1;
+ 291   3              g_LEDdis_1.bits.b_Led_rob = 1;
+ 292   3              g_LEDdis_1.bits.b_Led_cfb = 1;
+ 293   3              g_LEDdis_2.bits.b_Led_erb = 1;
+ 294   3              g_LEDdis_2.bits.b_Led_wifi = 1;
+ 295   3      
+ 296   3              /*高压开关操作操作*/
+ 297   3              if (P_HIGHTSW_CHK == 0)
+ 298   3              {
+ 299   4                s_hipresfilter_time++;
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 6   
+
+ 300   4                if (s_hipresfilter_time >= 3)
+ 301   4                {
+ 302   5                  s_hipresfilter_time = 0;
+ 303   5                  s_fact_time = 0;
+ 304   5                  g_Autufactory_step = C_FACTEST_STP11;
+ 305   5                }
+ 306   4              }
+ 307   3              else
+ 308   3              {
+ 309   4                if (s_hipresfilter_time)
+ 310   4                {
+ 311   5                  s_hipresfilter_time--;
+ 312   5                }
+ 313   4              }         
+ 314   3              break;
+ 315   3            case C_FACTEST_STP11:
+ 316   3              /*高压开关操作*/
+ 317   3              s_fact_time++;
+ 318   3              if (s_fact_time >= 40)
+ 319   3              {
+ 320   4                s_fact_time = 0;
+ 321   4              }
+ 322   3              else if (s_fact_time <= 8)
+ 323   3              {
+ 324   4                P_RO_BUMP_OFF;
+ 325   4                P_GARRETNIGHT_VALVE_OFF;
+ 326   4                P_WAST_VALVE_OFF;
+ 327   4                P_PURE_VALVE_ON;
+ 328   4                P_CLEAN_VALVE_OFF;          
+ 329   4              }
+ 330   3              else if (s_fact_time <= 16)
+ 331   3              {
+ 332   4                P_RO_BUMP_OFF;
+ 333   4                P_GARRETNIGHT_VALVE_OFF;
+ 334   4                P_WAST_VALVE_OFF;
+ 335   4                P_PURE_VALVE_OFF;
+ 336   4                P_CLEAN_VALVE_ON;         
+ 337   4              }
+ 338   3              else if (s_fact_time <= 24)
+ 339   3              {
+ 340   4                P_RO_BUMP_OFF;
+ 341   4                P_GARRETNIGHT_VALVE_ON;
+ 342   4                P_WAST_VALVE_OFF;
+ 343   4                P_PURE_VALVE_OFF;
+ 344   4                P_CLEAN_VALVE_OFF;          
+ 345   4              }
+ 346   3              else if (s_fact_time <= 32)
+ 347   3              {
+ 348   4                P_RO_BUMP_OFF;
+ 349   4                P_GARRETNIGHT_VALVE_OFF;
+ 350   4                P_WAST_VALVE_ON;
+ 351   4                P_PURE_VALVE_OFF;
+ 352   4                P_CLEAN_VALVE_OFF;            
+ 353   4              }
+ 354   3              else
+ 355   3              {
+ 356   4                P_RO_BUMP_ON;
+ 357   4                P_GARRETNIGHT_VALVE_OFF;
+ 358   4                P_WAST_VALVE_OFF;
+ 359   4                P_PURE_VALVE_OFF;
+ 360   4                P_CLEAN_VALVE_OFF;          
+ 361   4              }
+C51 COMPILER V9.54   APP_FACTORY_TEST                                                      08/01/2024 11:26:10 PAGE 7   
+
+ 362   3              /*恢复出厂设置*/
+ 363   3              g_RstFilter_cmd |= C_RST_ALL_FILTER;        
+ 364   3              break;
+ 365   3            default :
+ 366   3              break;        
+ 367   3          }
+ 368   2          /*LED驱动*/
+ 369   2          LED_Drv_Out_fun();        
+ 370   2        }
+ 371   1       
+ 372   1      }
+ 373          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    984    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      6       2
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      8    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

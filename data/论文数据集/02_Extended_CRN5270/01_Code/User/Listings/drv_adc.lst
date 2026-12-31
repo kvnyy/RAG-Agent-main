@@ -1,0 +1,144 @@
+C51 COMPILER V9.54   DRV_ADC                                                               08/01/2024 11:26:15 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_ADC
+OBJECT MODULE PLACED IN .\Objects\drv_adc.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_adc.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Librari
+                    -es\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librarie
+                    -s\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_adc.lst) TABS(2) OBJECT(.\Objects\drv_adc.obj)
+
+line level    source
+
+   1          /**************************************************************************
+   2          Copyright : Chipsun CO.,Ltd 2020
+   3          File name : drv_adc.c
+   4          Author    : 
+   5          Version   : V0.1
+   6          Created Date  ：2023/03/20
+   7          Function  : ADC初始化
+   8          Description : 
+   9          ***************************************************************************/
+  10          
+  11          /*include---------------------------------------------------*/
+  12          #include "..\MCU_DRV\inc\drv_adc.h"
+  13          #include "MCU_Init.h"
+  14          /*----------------------------------------------------------*/
+  15          
+  16          /*define----------------------------------------------------*/
+  17          /*ADC的普通IO口*/
+  18          #define ADC_CFG_PH_PIN  (P_TDSIN_VCC_BIT)
+  19          #define ADC_CFG_PC_PIN  (P_TDSOUT_VCC_BIT|P_TDSOUT_GND_BIT)
+  20          #define ADC_CFG_PF_PIN  (P_TDSIN_GND_BIT)
+  21          #define ADC_CFG_PE_PIN  (P_WATER_VCC_BIT)
+  22          /*Private Variable------------------------------------------*/
+  23          
+  24          
+  25          /*Function declare------------------------------------------*/
+  26          void ADC_cfg(void);
+  27          void ADC_gpio(void);
+  28          /*Function--------------------------------------------------*/
+  29          /*----------Start of program code----------*/
+  30          //==============================================================================//
+  31          /*
+  32          *@Function  : ADC_Init
+  33          *@Description : adc相关的初始化动作
+  34          *@param in  : none
+  35          *@param   : none
+  36          *@return  : none
+  37          */
+  38          //==============================================================================//
+  39          void ADC_Init(void)
+  40          {
+  41   1        ADC_cfg();
+  42   1        ADC_gpio();
+  43   1      }
+  44          
+  45          //==============================================================================//
+  46          /*
+  47          *@Function  : ADC_cfg
+  48          *@Description : adc的初始化，包括IO口的初始化
+  49          *@param in  : none
+  50          *@param   : none
+  51          *@return  : none
+  52          */
+  53          //==============================================================================//
+C51 COMPILER V9.54   DRV_ADC                                                               08/01/2024 11:26:15 PAGE 2   
+
+  54          void ADC_cfg(void)
+  55          {
+  56   1            EA = 0;//关总中断；
+  57   1            ADC_IP_SET;//设置ADC中断优级为高，根据实际应运设置优先级
+  58   1            ADC_INT_FLAG_CLR;//清除ADC中断标志位
+  59   1      
+  60   1            ADC_IO_CGF0(ADC_SEL00);//ADC0~ADC06与IO功能选择，对应的位为1为ADC功能，0为IO功能    
+  61   1            ADC_IO_CGF1(ADC_SEL01);//ADC7~ADC14与IO功能选择，对应的位为1为ADC功能，0为IO功能    
+  62   1            ADC_IO_CGF2(ADC_SEL02);//ADC15~ADC22与IO功能选择，对应的位为1为ADC功能，0为IO功能   
+  63   1            ADC_IO_CGF3(ADC_SEL03);//ADC23~ADC30与IO功能选择，对应的位为1为ADC功能，0为IO功能   
+  64   1            ADC_IO_CGF4(ADC_SEL04);//ADC31~ADC38与IO功能选择，对应的位为1为ADC功能，0为IO功能   
+  65   1            ADC_IO_CGF5(ADC_SEL05);//ADC39~ADC43与IO功能选择，对应的位为1为ADC功能，0为IO功能   
+  66   1          
+  67   1            ADC_SAMP_SET(ADC_SAMPT);      //ADC采样时间配置选择，     bit[7:0],(0~255)采样时间为(ADC_SPT+1)*4*T_adc_clk
+  68   1            ADC_FLTER_SET(ADC_FLTER);     //ADC滤波选择，bit[7],(0~1),0:不加RC滤波；1：加RC滤波；//20-07-20
+  69   1            ADC_CALW_SET(ADC_CALW);       //采样延时时间选择, bit[5:4](0~3)：0:0(ADC_CLK),1:2(ADC_CLK),1:4(ADC_CLK),2:
+             -8(ADC_CLK)
+  70   1            ADC_CKV_SET(ADC_CKV);         //模拟输入信号时钟分频选择，bit[3:2],(0~3)-(12MhHz,8MHz,4MHz,2MHz)
+  71   1            ADC_ADCK_SET(ADC_ADCK);       //ADC分频选择，             bit[1:0],(0~3)-(8MHz,6MhHz,4MHz,3MHz)
+  72   1            ADC_OFFSETI_SET(ADC_OFFSETI); //ADC偏置电流大小选择，     bit[1:0],(0~3)(4uA,4uA,5uA,5uA)
+  73   1            ADC_WNUM_SET(ADC_WAIT);       //转换完毕距离转换时间选择，bit[6:2],(0~31)(X+3)*T_adc_clk,需要(X+3)*T_adc_c
+             -lk > 4*ADC_ANCK
+  74   1            ADC_PD(0);//开启ADC模块
+  75   1            ADC_CTRL(2);//ADC比较器失调消除：2为时序2,5为时序3,建议为2
+  76   1            ADC_SAMBG_SET(ADC_SAMBG);//采样时序与比较时序间隔选择，bit[6],(0~1),0:间隔0(ADC_CLK)；1：间隔1(ADC_CLK)
+             -;
+  77   1            ADC_VIN_SEL(ADC_VIN);//ADC内部通道输入电压选择：00：1.362V;01:2.253V;10:3.111V;11:4.082V;
+  78   1            ADC_VREF_SEL(ADC_VREF);//参考源电压选择：0：VCC;1:ADC_VREF
+  79   1            ADC_VREF_VOL_SEL(ADC_VREF_VOL);//参考电压选择ADC_VREF：0：2V;1:4V(ADC_ADCK须为3MHz)
+  80   1      
+  81   1            ADC_SCAN_CLR;//关闭ADC扫描
+  82   1            ADC_IE_CLR;//关闭ADC中断使能
+  83   1            EA = 1;//开总中断
+  84   1      }
+  85          //==============================================================================//
+  86          /*
+  87          *@Function  : ADC_gpio
+  88          *@Description : adc相关的普通IO口配置
+  89          *@param in  : none
+  90          *@param   : none
+  91          *@return  : none
+  92          */
+  93          //==============================================================================//
+  94          void ADC_gpio(void)
+  95          {
+  96   1        DATAC &= ~ADC_CFG_PC_PIN; //PA.预赋值.0xff
+  97   1        TRISC &= ~ADC_CFG_PC_PIN; //GPIO->out (0-out,1-in)
+  98   1        
+  99   1        DATAE &= ~ADC_CFG_PE_PIN; //PA.预赋值.0xff
+ 100   1        TRISE &= ~ADC_CFG_PE_PIN; //GPIO->out (0-out,1-in)
+ 101   1      
+ 102   1        DATAF &= ~ADC_CFG_PF_PIN; //PA.预赋值.0xff
+ 103   1        TRISF &= ~ADC_CFG_PF_PIN; //GPIO->out (0-out,1-in)  
+ 104   1        
+ 105   1        DATAH &= ~ADC_CFG_PH_PIN; //PH.预赋值.0xff
+ 106   1        TRISH &= ~ADC_CFG_PH_PIN; //GPIO->out (0-out,1-in)  
+ 107   1      }
+ 108          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    201    ----
+C51 COMPILER V9.54   DRV_ADC                                                               08/01/2024 11:26:15 PAGE 3   
+
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

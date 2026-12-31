@@ -1,0 +1,239 @@
+C51 COMPILER V9.54   APP_TDS_CAL                                                           08/01/2024 11:26:10 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE APP_TDS_CAL
+OBJECT MODULE PLACED IN .\Objects\app_tds_cal.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_APP\src\app_tds_cal.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Li
+                    -braries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Lib
+                    -raries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\app_tds_cal.lst) TABS(2) OBJECT(.\Objects\app_tds_cal.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: tds_cal.c
+   4          Author: 
+   5          Version: V00
+   6          Description:tds对应的状态计算
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include---------------------------------------*/
+  12          #include "..\USER_APP\Inc\app_tds_cal.h"
+  13          #include "..\USER_APP\inc\app_work_statues.h"
+  14          /*define---------------------------------------*/
+  15          /*4MS时机*/
+  16          #define TDSCAL_TIMEBASE_MS  (50)        
+  17          
+  18          /**/
+  19          #define C_TDSSAVE_TIME    (20*10)     //tds存储的时间间隔10S
+  20          #define C_TDSDIS_TIME_45S (20*45)     //tds预处理显示45S
+  21          #define C_TDSDIS_TIME_60S (20*60)     //制水1min之后
+  22          #define C_TDSDIS_TIME_20S (20*20)     //制水20S之后
+  23          #define C_TDSDIS_TIME_3S (20*3)     //制水3S之后
+  24          #define C_TDSIN_DIS_INV   (20*10)     //原水显示的TDS间隔 
+  25          /*globle variable------------------------------*/
+  26          xdata TDS_Param_t TDSIN_Param = {0,0};  //进水TDS参数
+  27          xdata TDS_Param_t TDSOUT_Param = {0,0};  //出水TDS参数
+  28          xdata uint16_t g_TDSOUT_Last = 0;//TDS出水过滤阀值
+  29          xdata uint16_t g_TdsOut_Dis = 0;//用于显示的TDS值 
+  30          xdata uint16_t g_TdsOutLast_dis = 0;//用于处理从龙头冲洗转到制水时TDS显示
+  31          
+  32          /*原水显示缓存*/
+  33          xdata uint16_t g_TdsIn_Dis = 0; //原水显示 
+  34          bit g_TdsIn_dis_f = 0;     //
+  35          /*Private function-----------------------------*/
+  36          static xdata uint8_t s_TDSCal_50ms = 0; //50ms处理显示时基
+  37          static xdata uint8_t s_tdsrand_value = 0; //45s内TDS的随机跳变数1-3
+  38          
+  39          static xdata uint16_t s_Tdsdistime_Cnt = 0;//TDS显示的时间计时
+  40          static xdata uint16_t s_TdsSaveT_cnt = 0;  //Tds存储的时间计时
+  41          static xdata uint16_t s_TdsDis_buf = 0;    //TDS显示缓存
+  42          static xdata uint16_t s_TdsOut_Filter = 0; //TDS滤波显示
+  43          
+  44          static xdata uint16_t s_TdsWrn_time = 0;  //膜后冲洗时间计时
+  45          /*原水*/
+  46          static xdata uint16_t s_TdsInDisTime_cnt = 0; //TDS原水显示的时间间隔
+  47          static xdata uint16_t s_TdsInDis_buf = 0;     //TDS原水显示缓存
+  48          
+  49          bit s_TdsSave_bit_f = 0; //TDS数值存储
+  50          bit s_poweron_f = 0; //上电待机的时候显示的数值等于上一次的数值
+  51          bit s_Wateroff_f = 0; //退出制水，再进入制水的时候前45S要显示上一次的TDS值
+  52          /*function-------------------------------------*/
+  53          /**
+C51 COMPILER V9.54   APP_TDS_CAL                                                           08/01/2024 11:26:10 PAGE 2   
+
+  54          *@ Description:TDS状态计算函数
+  55          * @param req - none
+  56          * @param ind - none
+  57          * @return none
+  58          */
+  59          void TDS_cal_mainloop(void)
+  60          {
+  61   1          TDS_Capture_Mainloop();
+  62   1          TDSIN_Param = Get_TDS_Parameters(0);
+  63   1          TDSOUT_Param = Get_TDS_Parameters(1);
+  64   1          /*50ms处理*/
+  65   1          s_TDSCal_50ms++;
+  66   1          if(s_TDSCal_50ms >= 5)
+  67   1          {
+  68   2            s_TDSCal_50ms = 0;
+  69   2            if(!s_poweron_f)
+  70   2            {
+  71   3              s_TdsDis_buf = g_TdsOutLast_dis;
+  72   3              s_poweron_f = 1;
+  73   3              s_TdsInDis_buf = TDSIN_Param.TDS_Value;
+  74   3            }
+  75   2            if(TDSOUT_Param.TDS_Value > s_TdsOut_Filter)
+  76   2            {
+  77   3              s_TdsOut_Filter = TDSOUT_Param.TDS_Value;
+  78   3            }
+  79   2            else if (s_TdsOut_Filter > (TDSOUT_Param.TDS_Value + 3))
+  80   2            {
+  81   3              s_TdsOut_Filter = TDSOUT_Param.TDS_Value + 1;
+  82   3            }
+  83   2            
+  84   2            /*预处理*/
+  85   2            if(g_State_Work == C_WorkState_FClrWarn)
+  86   2            {//膜后冲洗
+  87   3              g_TdsOutLast_dis = TDSOUT_Param.TDS_Value;
+  88   3              s_TdsDis_buf = TDSOUT_Param.TDS_Value;
+  89   3              if (s_TdsWrn_time <= C_TDSDIS_TIME_3S)
+  90   3              {
+  91   4                s_TdsWrn_time++;
+  92   4                g_TdsIn_dis_f = 1;
+  93   4              }
+  94   3              else
+  95   3              {
+  96   4                g_TdsIn_dis_f = 0;
+  97   4              }
+  98   3            }
+  99   2            else if (g_State_Work == C_WorkState_Water)
+ 100   2            {//制水状态
+ 101   3              s_TdsWrn_time = 0;
+ 102   3              
+ 103   3              if (s_Wateroff_f)
+ 104   3              {//关龙头，再制水
+ 105   4                s_Wateroff_f = 0;
+ 106   4                s_TdsDis_buf = g_TDSOUT_Last;
+ 107   4                g_TdsOutLast_dis = g_TDSOUT_Last;
+ 108   4              }
+ 109   3              s_Tdsdistime_Cnt++;
+ 110   3              if (s_Tdsdistime_Cnt > C_TDSDIS_TIME_20S)
+ 111   3              {//实时显示
+ 112   4                s_Tdsdistime_Cnt = C_TDSDIS_TIME_20S+2;
+ 113   4                s_TdsDis_buf = s_TdsOut_Filter;
+ 114   4                g_TdsOutLast_dis = s_TdsOut_Filter;
+ 115   4                s_TdsSaveT_cnt++;
+C51 COMPILER V9.54   APP_TDS_CAL                                                           08/01/2024 11:26:10 PAGE 3   
+
+ 116   4                if (s_TdsSaveT_cnt >= C_TDSSAVE_TIME)
+ 117   4                {//10s间隔存储一次
+ 118   5                  s_TdsSaveT_cnt = 0;
+ 119   5                  if (g_TDSOUT_Last >= (TDSOUT_Param.TDS_Value + 3))
+ 120   5                  {//TDS数值减小超过3
+ 121   6                    s_TdsSave_bit_f = 1;
+ 122   6                  }
+ 123   5                  else if (TDSOUT_Param.TDS_Value >= (g_TDSOUT_Last + 3))
+ 124   5                  {//TDS数值增大超过3
+ 125   6                    s_TdsSave_bit_f = 1;
+ 126   6                  }           
+ 127   5                }
+ 128   4                g_TdsIn_dis_f = 0;
+ 129   4              }
+ 130   3              else if (s_Tdsdistime_Cnt == C_TDSDIS_TIME_20S)
+ 131   3              {//1min存储,看值是否有变化      
+ 132   4                s_TdsSaveT_cnt = C_TDSSAVE_TIME;
+ 133   4                s_TdsDis_buf = s_TdsOut_Filter;
+ 134   4                g_TdsOutLast_dis = s_TdsOut_Filter;
+ 135   4                g_TdsIn_dis_f = 0;
+ 136   4              }       
+ 137   3      //        else if (s_Tdsdistime_Cnt >= C_TDSDIS_TIME_45S)
+ 138   3      //        {//制水超过45S
+ 139   3      //          s_TdsDis_buf = s_TdsOut_Filter;
+ 140   3      //          g_TdsOutLast_dis = s_TdsOut_Filter;
+ 141   3      //        }
+ 142   3              else if (s_Tdsdistime_Cnt <= C_TDSDIS_TIME_3S)
+ 143   3              {//
+ 144   4                g_TdsIn_dis_f = 1;
+ 145   4              }
+ 146   3              else
+ 147   3              {//不足45S
+ 148   4                s_tdsrand_value = (uint8_t)(TDSOUT_Param.TDS_Value % 3);
+ 149   4                s_TdsOut_Filter = g_TdsOutLast_dis + s_tdsrand_value;
+ 150   4                s_TdsDis_buf = g_TdsOutLast_dis + s_tdsrand_value;
+ 151   4                g_TdsIn_dis_f = 0;
+ 152   4              }
+ 153   3            }
+ 154   2            else
+ 155   2            {
+ 156   3              s_TdsWrn_time = 0;
+ 157   3              
+ 158   3              s_Tdsdistime_Cnt = 0;
+ 159   3              s_TdsSaveT_cnt = 0;
+ 160   3              /*龙头关闭，再开启45S也要显示也要显示之前的TDS值*/
+ 161   3              s_Wateroff_f = 1;
+ 162   3              g_TdsIn_dis_f = 0;
+ 163   3            }
+ 164   2            /*存储TDS*/
+ 165   2            if (s_TdsSave_bit_f)
+ 166   2            {
+ 167   3              s_TdsSave_bit_f = 0;
+ 168   3              g_TDSOUT_Last = TDSOUT_Param.TDS_Value;
+ 169   3            }
+ 170   2            /*限制水质显示不为0*/
+ 171   2            g_TdsOut_Dis = s_TdsDis_buf;
+ 172   2            if (g_TdsOut_Dis == 0)
+ 173   2            {//当为0的时候显示1
+ 174   3              g_TdsOut_Dis = 1;
+ 175   3            } 
+ 176   2            /*原水处理*/
+ 177   2            if ((g_State_Work >= C_WorkState_Water) && (g_State_Work <= C_WorkState_HolidayClr))
+C51 COMPILER V9.54   APP_TDS_CAL                                                           08/01/2024 11:26:10 PAGE 4   
+
+ 178   2            {
+ 179   3              s_TdsInDis_buf = TDSIN_Param.TDS_Value;
+ 180   3              s_TdsInDisTime_cnt = 0;
+ 181   3            }
+ 182   2            else
+ 183   2            {//待机
+ 184   3              s_TdsInDisTime_cnt++;
+ 185   3              if (s_TdsInDisTime_cnt >= C_TDSIN_DIS_INV)
+ 186   3              {//10S更新一次数值
+ 187   4                s_TdsInDisTime_cnt = 0;
+ 188   4                s_TdsInDis_buf = TDSIN_Param.TDS_Value;
+ 189   4              }
+ 190   3            }
+ 191   2            if (s_TdsInDis_buf == 0)
+ 192   2            {
+ 193   3              s_TdsInDis_buf = 1;
+ 194   3            } 
+ 195   2            g_TdsIn_Dis = s_TdsInDis_buf;   
+ 196   2          }
+ 197   1      }
+ 198          
+ 199          
+ 200          
+ 201          
+ 202          
+ 203          
+ 204          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    713    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     32    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      4    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

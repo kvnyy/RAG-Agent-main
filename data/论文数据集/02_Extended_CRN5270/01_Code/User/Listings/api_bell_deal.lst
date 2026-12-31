@@ -1,0 +1,316 @@
+C51 COMPILER V9.54   API_BELL_DEAL                                                         05/19/2023 09:49:02 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_BELL_DEAL
+OBJECT MODULE PLACED IN .\Objects\api_bell_deal.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_bell_deal.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..
+                    -\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\
+                    -Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_bell_deal.lst) TABS(2) OBJECT(.\Objects\api_bell_deal.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: api_bell_deal.c
+   4          Author: 
+   5          Version: V00
+   6          Description:蜂鸣器美音功能
+   7          
+   8          Others:
+   9          Log:
+  10          *************************************************/
+  11          /*include-------------------------------------------------*/
+  12          #include "..\USER_HALL\inc\api_bell_deal.h"
+  13          #include "..\USER_APP\inc\app_buzz_deal.h"
+  14          /*define--------------------------------------------------*/
+  15          #define C_BEEPTIMER_10MS   2             //5ms的时基
+  16          
+  17          /*globle variable------------------------------------------*/
+  18          xdata uint8_t g_Beep_type = C_BEEP_NONE; //蜂鸣器鸣叫声音类型
+  19          
+  20          /*globle bit------------------------------------------*/
+  21          
+  22          
+  23          /*private variable----------------------------------------*/
+  24          /*运行时间10ms*/
+  25          static xdata uint8_t s_Beep_10ms = 0;    //10m时基计时
+  26          /*正常音鸣叫配置*/
+  27          static xdata uint16_t s_BeepOn_time = 0; //蜂鸣器响的时间
+  28          static xdata uint16_t s_BeepOff_time = 0; //蜂鸣器停顿时间
+  29          static xdata uint8_t s_Beep_Number = 0;  //蜂鸣器鸣叫次数
+  30          static xdata uint16_t s_beep_count = 0;  //蜂鸣器鸣叫计时
+  31          static xdata uint8_t  s_beep_par = 0;    //取正常的蜂鸣器鸣叫参数
+  32          /*美音的鸣叫配置*/
+  33          static xdata uint8_t s_BeepMeiyin_timer = 0;//美音的鸣叫时间
+  34          static xdata uint32_t s_BeepMeiyin_cycle = 0;//美音的频率
+  35          static xdata uint8_t s_BeepMeiyin_duty = 0;//美音的占空比
+  36          /*local function------------------------------------------*/
+  37          void Meiyin_RiseTune(void);   //美音的升调函数
+  38          void Meiyin_DownTune(void);   //美音的降调函数
+  39          void Meiyin_OneTune(void);    //单美音函数
+  40          
+  41          /*function------------------------------------------------*/
+  42          /**
+  43          *@ Description:普通蜂鸣器鸣叫的声音配置,调用一次
+  44          * @param req - none
+  45          * @param ind - none
+  46          * @return none
+  47          */
+  48          //void BeepConfig_fun(uint16_t beepontime,uint16_t beepofftime,uint8_t beepnumber)
+  49          //{
+  50          //  if(s_Beep_Number == 0)
+  51          //  {//配置鸣叫的参数
+  52          //    s_BeepOn_time = beepontime;
+  53          //    s_BeepOff_time = beepofftime;
+C51 COMPILER V9.54   API_BELL_DEAL                                                         05/19/2023 09:49:02 PAGE 2   
+
+  54          //    s_Beep_Number = beepnumber;
+  55          //  }
+  56          //}
+  57          
+  58          /**
+  59          *@ Description:蜂鸣器鸣叫处理
+  60          * @param req - none
+  61          * @param ind - none
+  62          * @return none
+  63          */
+  64          void BeepTypeContorl_mainloop(void)
+  65          {
+  66   1        s_Beep_10ms++;
+  67   1        if(s_Beep_10ms >= 2)
+  68   1        {
+  69   2          s_Beep_10ms = 0;
+  70   2          if ((g_Beep_type >= C_BEEP_RISETUNE) && (g_Beep_type <= C_BEEP_ONESHORTTUNE))
+  71   2          {
+  72   3            s_BeepMeiyin_timer++;
+  73   3          }
+  74   2          else
+  75   2          {
+  76   3            s_BeepMeiyin_timer = 0;
+  77   3          }
+  78   2          /*解析鸣叫参数*/
+  79   2          if (g_Buzz_CMD & C_BUZZ_EN)
+  80   2          {//鸣叫指令有效
+  81   3            g_Buzz_CMD &= ~C_BUZZ_EN;
+  82   3            s_beep_par = g_Buzz_CMD;
+  83   3            /*清参数*/
+  84   3            s_Beep_Number = 0;
+  85   3            s_beep_count = 0;
+  86   3            s_BeepMeiyin_timer = 0;
+  87   3            if (s_beep_par == C_MEIYIN_RISE)
+  88   3            {//
+  89   4              g_Beep_type = C_BEEP_RISETUNE;
+  90   4            }
+  91   3            else if (s_beep_par == C_MEIYIN_DOWN)
+  92   3            {
+  93   4              g_Beep_type = C_BEEP_DOWNTUNE;
+  94   4            }     
+  95   3            else if (s_beep_par == C_MEIYIN_ONE)
+  96   3            {
+  97   4              g_Beep_type = C_BEEP_ONESHORTTUNE;
+  98   4            }
+  99   3            else
+ 100   3            {
+ 101   4              g_Beep_type = C_BEEP_NOMALTUNE;
+ 102   4              s_BeepOn_time = g_BuzzTable[s_beep_par][0];
+ 103   4              s_BeepOff_time = g_BuzzTable[s_beep_par][1];
+ 104   4              s_Beep_Number = g_BuzzTable[s_beep_par][2];
+ 105   4            }
+ 106   3          }
+ 107   2          /*处理鸣叫*/
+ 108   2          if (g_Beep_type == C_BEEP_NOMALTUNE)
+ 109   2          {//正常鸣叫
+ 110   3            P_BZ_VCC_ON;  //开蜂鸣器电源
+ 111   3            PWM0_Set(C_BELLCYCLE_4K,50);    
+ 112   3            if (s_Beep_Number)
+ 113   3            {//蜂鸣器鸣叫次数
+ 114   4              s_beep_count++;
+ 115   4              if (s_beep_count >= (s_BeepOn_time + s_BeepOff_time))
+C51 COMPILER V9.54   API_BELL_DEAL                                                         05/19/2023 09:49:02 PAGE 3   
+
+ 116   4              {
+ 117   5                s_beep_count = 0;
+ 118   5                s_Beep_Number--;
+ 119   5              }
+ 120   4              else if(s_beep_count <= s_BeepOn_time)
+ 121   4              {
+ 122   5                PWM0_On();
+ 123   5              }
+ 124   4              else
+ 125   4              {
+ 126   5                PWM0_Off();
+ 127   5              }
+ 128   4            }
+ 129   3            else
+ 130   3            {//鸣叫结束
+ 131   4              g_Beep_type = C_BEEP_NONE;
+ 132   4              PWM0_Off();
+ 133   4            }
+ 134   3          }
+ 135   2          else if(g_Beep_type == C_BEEP_NONE)
+ 136   2          {//没有声音
+ 137   3            /*清数据*/
+ 138   3            s_Beep_Number = 0;
+ 139   3            s_beep_count = 0;
+ 140   3            s_BeepMeiyin_timer = 0;
+ 141   3            /*关PWM*/
+ 142   3            PWM0_Off();
+ 143   3          }
+ 144   2          else
+ 145   2          {//美音 
+ 146   3            if (g_Beep_type == C_BEEP_RISETUNE)
+ 147   3            {//升调美音
+ 148   4              Meiyin_RiseTune();
+ 149   4            }
+ 150   3            else if(g_Beep_type == C_BEEP_DOWNTUNE)
+ 151   3            {//降调美音
+ 152   4              Meiyin_DownTune();
+ 153   4            }
+ 154   3            else
+ 155   3            {//单声美音
+ 156   4              Meiyin_OneTune();
+ 157   4            }
+ 158   3            if ((g_Beep_type >= C_BEEP_RISETUNE) && (g_Beep_type <= C_BEEP_ONESHORTTUNE))
+ 159   3            {
+ 160   4              PWM0_Set(s_BeepMeiyin_cycle,s_BeepMeiyin_duty);
+ 161   4              PWM0_On();
+ 162   4            }
+ 163   3            else
+ 164   3            {
+ 165   4              PWM0_Off();     //关PWM
+ 166   4            }
+ 167   3          }
+ 168   2      //      PB3 = ~PB3;   
+ 169   2        }
+ 170   1      }
+ 171          
+ 172          /**
+ 173          *@ Description:美音的升调函数
+ 174          * @param req - none
+ 175          * @param ind - none
+ 176          * @return none
+ 177          */
+C51 COMPILER V9.54   API_BELL_DEAL                                                         05/19/2023 09:49:02 PAGE 4   
+
+ 178          void Meiyin_RiseTune(void)
+ 179          {
+ 180   1        if(s_BeepMeiyin_timer <= 1)
+ 181   1        {
+ 182   2          P_BZ_VCC_ON;     //开主音
+ 183   2          s_BeepMeiyin_cycle = C_BELLCYCLE_303K; //低频3.3K 
+ 184   2          s_BeepMeiyin_duty = 50;   
+ 185   2        }
+ 186   1        else if (s_BeepMeiyin_timer <= 11)
+ 187   1        {
+ 188   2          P_BZ_VCC_OFF;   //关主音 
+ 189   2        }
+ 190   1        else if (s_BeepMeiyin_timer <= 21)
+ 191   1        {
+ 192   2          P_BZ_VCC_ON;     //开主音
+ 193   2          s_BeepMeiyin_cycle = C_BELLCYCLE_306K; //低频3.6K 
+ 194   2          s_BeepMeiyin_duty = 50;     
+ 195   2        }
+ 196   1        else if (s_BeepMeiyin_timer <= 31)
+ 197   1        {
+ 198   2          P_BZ_VCC_OFF;   //关主音 
+ 199   2        }
+ 200   1        else if (s_BeepMeiyin_timer <= 41)
+ 201   1        {
+ 202   2          s_BeepMeiyin_cycle = C_BELLCYCLE_4K; //低频3.6K 
+ 203   2          s_BeepMeiyin_duty = 50;   
+ 204   2        }
+ 205   1        else if (s_BeepMeiyin_timer <= 51)
+ 206   1        {
+ 207   2          P_BZ_VCC_OFF;   //关主音 
+ 208   2        }
+ 209   1        else if (s_BeepMeiyin_timer > 90)
+ 210   1        {//关美音
+ 211   2          g_Beep_type = C_BEEP_NONE;//关美音
+ 212   2        }
+ 213   1      }
+ 214          
+ 215          /**
+ 216          *@ Description:美音的降调函数
+ 217          * @param req - none
+ 218          * @param ind - none
+ 219          * @return none
+ 220          */
+ 221          void Meiyin_DownTune(void)
+ 222          {
+ 223   1        if(s_BeepMeiyin_timer <= 1)
+ 224   1        {
+ 225   2          P_BZ_VCC_ON;     //开主音
+ 226   2          s_BeepMeiyin_cycle = C_BELLCYCLE_4K; //低频4K
+ 227   2          s_BeepMeiyin_duty = 50;   
+ 228   2        }
+ 229   1        else if (s_BeepMeiyin_timer <= 11)
+ 230   1        {
+ 231   2          P_BZ_VCC_OFF;   //关主音 
+ 232   2        }
+ 233   1        else if (s_BeepMeiyin_timer <= 21)
+ 234   1        {
+ 235   2          P_BZ_VCC_ON;     //开主音
+ 236   2          s_BeepMeiyin_cycle = C_BELLCYCLE_306K; //低频3.6K 
+ 237   2          s_BeepMeiyin_duty = 50;     
+ 238   2        }
+ 239   1        else if (s_BeepMeiyin_timer <= 31)
+C51 COMPILER V9.54   API_BELL_DEAL                                                         05/19/2023 09:49:02 PAGE 5   
+
+ 240   1        {
+ 241   2          P_BZ_VCC_OFF;   //关主音 
+ 242   2        }
+ 243   1        else if (s_BeepMeiyin_timer <= 41)
+ 244   1        {
+ 245   2          s_BeepMeiyin_cycle = C_BELLCYCLE_303K; //低频3.3K 
+ 246   2          s_BeepMeiyin_duty = 50;   
+ 247   2        }
+ 248   1        else if (s_BeepMeiyin_timer <= 51)
+ 249   1        {
+ 250   2          P_BZ_VCC_OFF;   //关主音 
+ 251   2        }
+ 252   1        else if(s_BeepMeiyin_timer > 90)
+ 253   1        {//关美音
+ 254   2          g_Beep_type = C_BEEP_NONE;//关美音
+ 255   2        } 
+ 256   1      }
+ 257          /**
+ 258          *@ Description:单美音函数
+ 259          * @param req - none
+ 260          * @param ind - none
+ 261          * @return none
+ 262          */
+ 263          void Meiyin_OneTune(void)
+ 264          {
+ 265   1        if (s_BeepMeiyin_timer <= 2)
+ 266   1        {
+ 267   2          P_BZ_VCC_ON;     //开主音
+ 268   2          s_BeepMeiyin_cycle = C_BELLCYCLE_4K; //低频4K
+ 269   2          s_BeepMeiyin_duty = 50;   
+ 270   2        }
+ 271   1        else if (s_BeepMeiyin_timer <= C_MEIYIN_STIME)
+ 272   1        {
+ 273   2          P_BZ_VCC_OFF;   //关主音 
+ 274   2        }
+ 275   1        else
+ 276   1        {
+ 277   2          g_Beep_type = C_BEEP_NONE;//关美音    
+ 278   2        }
+ 279   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    651    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     16    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

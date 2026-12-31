@@ -1,0 +1,57 @@
+﻿1、发送如下的命令初始化模组：
+AT+CONFIG={"ackey":"574726622A35272940444324622E3A4406154219D07B88E6FE2E990912C33F1B5D8AA2877EEB4FD54EAF09A497956BF7","brandEn":"Canature","deviceModel":"CR-400X2","deviceName":"开能牌CR-400X2型反渗透净水机","manufacturerId":"fsp","deviceTypeId":"02D","prodId":"2RTW","productSeries":"","manufactureEn":"KHong","configName":"CN ","configType":"WSoftener"} 
+
+
+广播名称：Hi-CN -WSoftener -12RTW00168
+"configName":"CN "
+"configType":"WSoftener "
+
+
+
+2、物模型
+AT+SID=filterElement1@filterElement$reset$filterType$alarm$name$id$leftPer,filterElement2@filterElement$filterType$reset$alarm$name$leftPer$id$leftTime,rewaterGapTime@cleanTime$day,water@capacity$purifyWater$wasteWater$totalWater,waterSpeed@speed$waterSpeed,commonFaultDetection@fault$code
+
+
+
+
+3、启用 softAP 配网：
+AT+MODE=3
+
+
+******************************完成以上3个步骤，设备断电上电重启 或者 指令重启：AT+Z 。然后app就可以连接配对了！！！！！！
+
+AT+Z 		重启或者 
+AT+RESET 	解绑重置配网
+AT+SID		添加/查询产品属性
+AT+UART=9600,8,1,NONE,NFC,0   波特率改为 9600
+
+************************************************************************************
+指令控制： 需对照 Profile_2Q79.xlsx 文件
+
+
+AT+REPORT=filterElement1,{"reset":1,"filterType":1,"alarm":1,"name":"滤芯1","id":20,"leftPer":20}	 //滤芯耗材(1)
+AT+REPORT=filterElement2,{"filterType":1,"reset":1,"alarm":0,"name":"滤芯2","leftPer":20,"id":20,"leftTime":10}	 //滤芯耗材(2)
+AT+REPORT=rewaterGapTime,{"day":1}                         //再生间隔时间
+AT+REPORT=water,{"purifyWater":10,"wasteWater":10,"totalWater":10}		 		//水量
+AT+REPORT=waterSpeed,{"waterSpeed":100}		     //流速
+AT+REPORT=commonFaultDetection,{"code":0}		//总软水用量
+
+
+
+
+
+
+
+
+app下发的数据，在点击app控键时，通过串口查看！！！！！！！！！
+
+类似如下：
+
+[16:15:47.000]收←◆+PUTCHAR=cleanTime,{"day":649561}
+[16:15:48.049]收←◆+PUTCHAR=mode,{"mode":1}
+[16:15:49.016]收←◆+PUTCHAR=mode,{"mode":3}
+ 
+
+
+
+

@@ -1,0 +1,665 @@
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE BF7615CMXX_XXXX_CTK
+OBJECT MODULE PLACED IN .\Objects\BF7615CMXX_XXXX_CTK.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_CTK.c OMF2 OPTIMIZE(8,SPEED
+                    -) BROWSE INCDIR(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\P
+                    -eripherals\inc;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\BF7615CMXX_XXXX_CTK.lst) TABS(2) OBJECT(.\Ob
+                    -jects\BF7615CMXX_XXXX_CTK.obj)
+
+line level    source
+
+   1          #include "Config.h"
+   2          
+   3          #if CH_MAX
+   4          unsigned int  xdata raw_data[CH_MAX] ={0};
+   5          unsigned int  xdata base_line[CH_MAX] = {1};
+   6          
+   7          unsigned char code  SNS[44] ={SCAN_00,SCAN_01,SCAN_02,SCAN_03,SCAN_04,SCAN_05,SCAN_06,SCAN_07,SCAN_08,SCAN
+             -_09,SCAN_10,SCAN_11,SCAN_12,SCAN_13,SCAN_14,SCAN_15,\
+   8                                        SCAN_16,SCAN_17,SCAN_18,SCAN_19,SCAN_20,SCAN_21,SCAN_22,SCAN_23,SCAN_24,SCAN_25,SCAN_26,SC
+             -AN_27,SCAN_28,SCAN_29,SCAN_30,SCAN_31,\
+   9                                        SCAN_32,SCAN_33,SCAN_34,SCAN_35,SCAN_36,SCAN_37,SCAN_38,SCAN_39,SCAN_40,SCAN_41,SCAN_42,SCA
+             -N_43};
+  10          
+  11          
+  12          unsigned int code   FTH[48] ={FTH00,FTH01,FTH02,FTH03,FTH04,FTH05,FTH06,FTH07,FTH08,FTH09,FTH10,FTH11,FTH12
+             -,FTH13,FTH14,FTH15,\
+  13                                        FTH16,FTH17,FTH18,FTH19,FTH20,FTH21,FTH22,FTH23,FTH24,FTH25,FTH26,FTH27,FTH28,FTH29,FTH30,
+             -FTH31,\
+  14                                        FTH32,FTH33,FTH34,FTH35,FTH36,FTH37,FTH38,FTH39,FTH40,FTH41,FTH42,FTH43,FTH44,FTH45,FTH46,F
+             -TH47};
+  15          
+  16          unsigned int code   PUIV[48]={PUIV00,PUIV01,PUIV02,PUIV03,PUIV04,PUIV05,PUIV06,PUIV07,PUIV08,PUIV09,PUIV10,
+             -PUIV11,PUIV12,PUIV13,PUIV14,PUIV15,\
+  17                                        PUIV16,PUIV17,PUIV18,PUIV19,PUIV20,PUIV21,PUIV22,PUIV23,PUIV24,PUIV25,PUIV26,PUIV27,PUIV28,
+             -PUIV29,PUIV30,PUIV31,\
+  18                                        PUIV32,PUIV33,PUIV34,PUIV35,PUIV36,PUIV37,PUIV38,PUIV39,PUIV40,PUIV41,PUIV42,PUIV43,PUIV44,
+             -PUIV45,PUIV46,PUIV47};
+  19            
+  20          #endif
+  21          
+  22          #if SNS_NUM
+  23            unsigned int   xdata n_base_line[SNS_NUM] = {0};
+  24            unsigned int   xdata pull_i_value[SNS_NUM] = {255};
+  25            unsigned char  xdata sensor_open[SNS_NUM] = {0};
+  26            unsigned char xdata Mode = 0;
+  27            unsigned char  sns_next = 0;
+  28            static unsigned char xdata adjust_count = 0;
+  29            uchar xdata CFG_Rb = 200;
+  30            
+  31            #if TRACEMODE
+                  unsigned char xdata Trace_Start=0;
+                  unsigned char xdata Puiv_Flag=0;
+                  unsigned int  xdata Puiv_Time=0;
+                  unsigned char xdata Puiv_Start=0;
+                  unsigned char data scan_flag=0;
+                  unsigned int   xdata pull_i_value_base[SNS_NUM] = {0};
+                  unsigned char data PUIV_Idx=0;
+                
+                #endif
+  41          
+  42            #if (CS_SW == 1)
+                  uint cs_noise = 0;
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 2   
+
+                #endif
+  45          
+  46            bit adjust_done_flag = 0;
+  47            bit ctk_circle_done = 0;
+  48            bit ctk_start_flag = 0;
+  49          
+  50            unsigned int xdata pull_i_value_parallel = 255;
+  51            unsigned long xdata open_sns_l = 0;
+  52            unsigned long xdata open_sns_h = 0;
+  53          
+  54            unsigned char xdata parallel_mode = 0;
+  55            bit parallel_init_flag = 1;
+  56            bit ctk_para_done = 0;
+  57            
+  58            unsigned int  xdata ctk_soft_reset_count = 0;
+  59            
+  60            void CTK_BF7615CMXX_XXXX_Adjust_Int(void);
+  61            void CTK_BF7615CMXX_XXXX_Para_Adjust_Int(void);
+  62            void Set_Next_SNS(void);
+  63          #ifdef IDLE_MODE
+              #if IDLE_MODE
+                
+              
+              /**
+              * @fn void Set_Para_SNS(void)
+              * @brief 设置并联模式通道
+              * @param 无
+              * @retval 无
+              */  
+                void Set_Para_SNS(void)
+                {
+                    CTK_PAR_SET(PARA_SW);           //0为单通道模式，1为多通道并联模式
+                    CTK_PULL_I_SET(pull_i_value_parallel);//设置级数
+                    CTK_RESO_SET(CTK_PARA_RESO); 
+                    CTK_PRS_SET(CTK_PARA_PRS);
+                    CTK_RB_SET(CTK_PARA_RB);  
+                    CTK_VTH_SET(CTK_PARA_REF);  
+                    CTK_ADDR_SET(sensor_open[0]);
+                    CTK_START;
+                }
+                
+              
+              /**
+              * @fn void CTK_BF7615CMXX_XXXX_Para_Adjust_Int(void)
+              * @brief 并联模式通道电流源自适应
+              * @param 无
+              * @retval 无
+              */  
+              
+                void CTK_BF7615CMXX_XXXX_Para_Adjust_Int(void)
+                {
+                  if(adjust_count < 3)
+                  {
+                    while(1)
+                    {
+                      WDT_CTRL = 7;
+                      
+                      if((raw_data_parallel[0] >= ADJUST_PARA_LINE))
+                      {
+                        if(pull_i_value_parallel < (511 - ADJUST_STE))
+                        {
+                          pull_i_value_parallel += (1 + ADJUST_STE);
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 3   
+
+                          
+                          
+                          Set_Para_SNS();
+                          return;
+                        } 
+                        else
+                        {
+                          parallel_init_flag = 1;
+                          base_line_parallel[0] = raw_data_parallel[0];           
+                          Set_Next_SNS();
+                          return;
+                        }
+                      }
+                      else
+                      { 
+                          if(adjust_count < 3)
+                          {
+                            adjust_count++;
+                          }
+              
+                          if(pull_i_value_parallel > (0))
+                          {
+                            pull_i_value_parallel-= (1);
+                            
+                            Set_Para_SNS();
+                            
+                            return;
+                          }
+                          else
+                          {
+                              Set_Para_SNS();
+                              return;
+                          } 
+                      }
+                    }
+                  }
+                  
+                  if(adjust_count >= 3)
+                  {
+                    while(1)
+                    {
+                      WDT_CTRL = 7;
+                      
+                      if((raw_data_parallel[0] <= ADJUST_PARA_LINE))
+                      {
+                        if(pull_i_value_parallel > (0))
+                        {
+                          pull_i_value_parallel -= (1);
+                        
+                          Set_Para_SNS();
+                          return;
+                        } 
+                        else
+                        {
+                          parallel_init_flag = 1;
+                          base_line_parallel[0] = raw_data_parallel[0];
+                          Set_Next_SNS();
+                          return;
+                        }
+                      }
+                      else
+                      { 
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 4   
+
+                          if(adjust_count < 6)
+                          {
+                            adjust_count++;
+                          }
+                          if(adjust_count >= 6)
+                          {
+                            adjust_count = 0;
+                            parallel_init_flag = 1;
+                            base_line_parallel[0] = raw_data_parallel[0];           
+                            Set_Next_SNS();
+                            return;
+                          }
+              
+                          if(pull_i_value_parallel < (511 - ADJUST_STE))
+                          {
+                            pull_i_value_parallel += (1 + ADJUST_STE);
+              
+                            Set_Para_SNS();
+                            return;
+                          }
+                          else
+                          {
+                              Set_Para_SNS();
+                              return;
+                          } 
+                      }
+                    }
+                  }
+                }
+                #endif
+              #endif  
+ 199          
+ 200            
+ 201          /**
+ 202          * @fn void CTK_Set_Para(void)
+ 203          * @brief 设置CTK扫描参数及基线更新参数
+ 204          * @param 无
+ 205          * @retval 无
+ 206          */
+ 207          
+ 208          void CTK_Set_Para(void)
+ 209          {
+ 210   1      
+ 211   1          unsigned char i = 0;
+ 212   1            
+ 213   1          for (i = 0; i < SNS_NUM; i++)
+ 214   1          {
+ 215   2              sensor_open[i] = SNS[i];
+ 216   2              
+ 217   2              if(sensor_open[i] < 32)
+ 218   2              {
+ 219   3                open_sns_l |= ((ulong)0x01)<<sensor_open[i];
+ 220   3              }
+ 221   2              else
+ 222   2              {
+ 223   3                open_sns_h |= ((ulong)0x01)<<(sensor_open[i] - 32);
+ 224   3              }
+ 225   2              //通道配置
+ 226   2            
+ 227   2              pull_i_value[i] = PUIV[sensor_open[i]];//电流源级数;
+ 228   2              raw_data[i] = 0;
+ 229   2              //上拉电流源初始化
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 5   
+
+ 230   2          }
+ 231   1      }
+ 232          
+ 233          
+ 234          /**
+ 235          * @fn void CTK_Init(void)
+ 236          * @brief CTK初始化
+ 237          * @param 无
+ 238          * @retval 无
+ 239          */
+ 240          
+ 241          void CTK_Init(void)
+ 242          {
+ 243   1        #if SNS_NUM
+ 244   1          #if CHIP_BF7615CMXX_XXXX
+ 245   1          
+ 246   1              EA = 0; //关总中断
+ 247   1              //设置CTK扫描参数及基线更新参数
+ 248   1              CTK_Set_Para();
+ 249   1            
+ 250   1      
+ 251   1              TRISB |= ((open_sns_l << 2)  & 0xFC);
+ 252   1              TRISC |= ((open_sns_l >> 2)  & 0x30);
+ 253   1              TRISE |= ((open_sns_l >> 4)  & 0xF0);
+ 254   1              TRISF |= ((open_sns_l >> 12) & 0xFF);
+ 255   1              TRISG |= ((open_sns_l >> 20) & 0x0F);
+ 256   1              TRISH |= ((open_sns_l >> 24) & 0xFF);//设置为输入
+ 257   1              
+ 258   1              TRISA |= ((open_sns_h << 0)  & 0x0F);
+ 259   1              TRISB |= ((open_sns_h >> 4)  & 0x03);
+ 260   1              TRISC |= ((open_sns_h >> 6)  & 0x0F);
+ 261   1              TRISC |= ((open_sns_h >> 4)  & 0xC0);
+ 262   1              TRISE |= ((open_sns_h >> 12) & 0x0F);//设置为输入
+ 263   1              
+ 264   1              
+ 265   1              
+ 266   1      
+ 267   1              REG_ADDR = 0x26;REG_DATA |= ((open_sns_l)&0xFF);
+ 268   1              REG_ADDR = 0x27;REG_DATA |= ((open_sns_l>>8)&0xFF);
+ 269   1              REG_ADDR = 0x28;REG_DATA |= ((open_sns_l>>16)&0xFF);
+ 270   1              REG_ADDR = 0x29;REG_DATA |= ((open_sns_l>>24)&0xFF);//配置IO与SNS功能
+ 271   1              
+ 272   1              REG_ADDR = 0x51;REG_DATA |= ((open_sns_h)&0xFF);
+ 273   1              REG_ADDR = 0x52;REG_DATA |= ((open_sns_h>>8)&0xFF);//配置IO与SNS功能
+ 274   1          
+ 275   1              CTK_PRS_SW_SET(0);          //前端充放电开关,1为关，0为开
+ 276   1              CTK_LP_EN_SET(0);           //1：CTK模块低功耗;0：CTK模块正常模式
+ 277   1              CTK_RESO_SET(CTK_RESO);     //0~7 CTK电容扫描分辨率，计数器位数：(CFG_CTK_RESOLUTION+9)位。
+ 278   1              CTK_PRS_SET(CTK_PRS);       //CTK_PRS:CSD_LP_EN = 0时，0-60对应PRS(充放电频率) = 48/2/(x/2+4),61--400KHz,
+             -62/63:正态分布(1~1.5~3)MHz;CSD_LP_EN = 1时，PRS(充放电频率) = 48/4/(x+2)
+ 279   1              CTK_DS_SET(CTK_DS);         //检测速度0:24MHz,1:12MHz,2:6MHz,3:4MHz
+ 280   1              CTK_PAR_SET(Mode);          //0为单通道模式，1为多通道并联模式
+ 281   1              CTK_RB_SET(CTK_RB);         //选择RB电阻大小2:60K,3:80K,其它保留
+ 282   1              CTK_VTH_SET(CTK_REF);       //参考电压(0:1.8V),(1:2.1V),(2:2.5V),(3:2.8V),(4:3.2V),(5:3.5V),(6:3.9V),(7:4
+             -.2V);注：VCC-VTH>0.5V
+ 283   1              CTK_BF7615CMXX_XXXX_Set_Para(pull_i_value[0]);      //设置电流源级数
+ 284   1              CTK_PRE_CH_SET(1);          //预充电时间：0为20us,1为40us
+ 285   1              CTK_PRE_DISCH_SET(1);       //预放电时间：0为2us,1为10us
+ 286   1              CTK_STOP;                   //停止扫描
+ 287   1              CTK_PD_SET(0);              //开启CTK
+ 288   1      
+ 289   1              CTK_ADDR_SET(sensor_open[0]);
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 6   
+
+ 290   1              CTK_IP_CLR;//CTK中优先级
+ 291   1              CTK_IE_SET;
+ 292   1              
+ 293   1      
+ 294   1              SPROG_CMD = 0x88;
+ 295   1              SPROG_ADDR_H = 0x41DC>>8;
+ 296   1              SPROG_ADDR_L = 0x41DC;
+ 297   1              CFG_Rb = SPROG_RDATA;//读取RB校准值
+ 298   1      
+ 299   1              SPROG_CMD = 0;
+ 300   1              SPROG_ADDR_H = 0;
+ 301   1              SPROG_ADDR_L = 0;
+ 302   1              
+ 303   1              
+ 304   1              CTK_START;
+ 305   1              
+ 306   1              #if TRACEMODE
+                          p_raw_data = &raw_data[0];
+                          p_base_line = &base_line[0];
+                      #endif
+ 310   1              
+ 311   1              EA = 1;                     //开总中断
+ 312   1      
+ 313   1          #endif  
+ 314   1        #endif
+ 315   1      }
+ 316          
+ 317          
+ 318          /**
+ 319          * @fn void Set_Next_SNS(void)
+ 320          * @brief 设置下一个通道
+ 321          * @param 无
+ 322          * @retval 无
+ 323          */
+ 324          void Set_Next_SNS(void)
+ 325          {
+ 326   1        CTK_BF7615CMXX_XXXX_Set_Para(pull_i_value[sns_next]);
+ 327   1        CTK_ADDR_SET(sensor_open[sns_next]);
+ 328   1        #ifdef IDLE_MODE
+                  #if IDLE_MODE
+                    CTK_PAR_SET(0);           //0为单通道模式，1为多通道并联模式
+                    CTK_RESO_SET(CTK_RESO); 
+                    CTK_PRS_SET(CTK_PRS); 
+                    CTK_VTH_SET(CTK_REF); 
+                    CTK_RB_SET(CTK_RB); 
+                  #endif
+                #endif
+ 337   1        CTK_START;
+ 338   1      }
+ 339          
+ 340          
+ 341          /**
+ 342          * @fn void CTK_ISR() interrupt 12
+ 343          * @brief CTK中断服务函数
+ 344          * @param 无
+ 345          * @retval 无
+ 346          */
+ 347          void CTK_ISR() interrupt 12
+ 348          {
+ 349   1            static uchar xdata addr_bak = 0;
+ 350   1            PUSH_REG_ADDR_SFR();
+ 351   1            CTK_INT_FLAG_CLR;//清除CTK中断标志位
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 7   
+
+ 352   1      
+ 353   1            CTK_STOP; 
+ 354   1            ctk_soft_reset_count = 0;
+ 355   1            
+ 356   1            if(parallel_mode == 0)
+ 357   1            {
+ 358   2              
+ 359   2                #if (CS_SW == 1)
+                        if(adjust_done_flag == 0)
+                        #endif    
+ 362   2                {         
+ 363   3                  EA = 0;
+ 364   3                  raw_data[sns_next] = ((unsigned int)CSD_RAWDATAH << 8) | (unsigned int)CSD_RAWDATAL;//获取CTK数据
+ 365   3                  EA = 1; 
+ 366   3                }
+ 367   2                
+ 368   2                
+ 369   2                if(adjust_done_flag == 0)
+ 370   2                {
+ 371   3                  #ifdef IDLE_MODE
+                            #if IDLE_MODE
+                              parallel_init_flag = 0;
+                            #endif
+                          #endif
+ 376   3                  
+ 377   3                  CTK_BF7615CMXX_XXXX_Adjust_Int();
+ 378   3                  
+ 379   3                }
+ 380   2                else
+ 381   2                {
+ 382   3                    if(parallel_init_flag == 1)
+ 383   3                    {
+ 384   4      
+ 385   4                      #if (CS_SW == 1)  
+                                cs_noise = Data_Deal(CS_F_NUM,0,SNS_NUM); 
+                                Set_Next_SNS();
+                              #else
+ 389   4                      
+ 390   4                      sns_next++;
+ 391   4                      while(sensor_open[sns_next] == 0xFF)
+ 392   4                      {
+ 393   5                          CTK_STOP; 
+ 394   5                          sns_next++;
+ 395   5                          if(sns_next >= SNS_NUM)
+ 396   5                          {
+ 397   6                              sns_next = 0;
+ 398   6                              ctk_circle_done = 1;
+ 399   6                              break;
+ 400   6                          }
+ 401   5                      }
+ 402   4                      if(sns_next >= SNS_NUM)
+ 403   4                      {
+ 404   5                          sns_next = 0;
+ 405   5                          ctk_circle_done = 1;
+ 406   5                      }
+ 407   4                  
+ 408   4                      Set_Next_SNS();
+ 409   4                      #endif
+ 410   4                    
+ 411   4                    }
+ 412   3                    #ifdef IDLE_MODE
+                              #if IDLE_MODE
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 8   
+
+                              else
+                              {
+                                    EA = 0;
+                                    raw_data_parallel[0] = ((unsigned int)CSD_RAWDATAH << 8) | (unsigned int)CSD_RAWDATAL;//获取CTK
+             -数据
+                                    EA = 1;
+                                    
+                                    CTK_BF7615CMXX_XXXX_Para_Adjust_Int();
+                              }
+                              #endif
+                            #endif
+ 424   3                }
+ 425   2            }
+ 426   1            #ifdef IDLE_MODE
+                      #if IDLE_MODE
+                      else
+                      {
+                          EA = 0;
+                          raw_data_parallel[0] = ((unsigned int)CSD_RAWDATAH << 8) | (unsigned int)CSD_RAWDATAL;//获取CTK数据
+                          EA = 1;
+                        
+                          ctk_para_done = 1;
+                          Set_Para_SNS();
+                          
+                      }
+                      #endif
+                    #endif
+ 440   1            POP_REG_ADDR_SFR();
+ 441   1      }
+ 442          
+ 443              
+ 444          /**
+ 445          * @fn void CTK_BF7615CMXX_XXXX_Set_Para(unsigned int i_rank)
+ 446          * @brief 配置所有通道参数
+ 447          * @param i_rank： 电流源级数;
+ 448          * @retval 无
+ 449          */
+ 450          void CTK_BF7615CMXX_XXXX_Set_Para(unsigned int i_rank)
+ 451          {
+ 452   1          CTK_PULL_I_SET(i_rank);     //设置电流源级数
+ 453   1      }
+ 454          
+ 455          
+ 456          /**
+ 457          * @fn void CTK_BF7615CMXX_XXXX_Adjust_Int(void)
+ 458          * @brief 通道电流源自适应
+ 459          * @param 无
+ 460          * @retval 无
+ 461          */
+ 462          
+ 463          void CTK_BF7615CMXX_XXXX_Adjust_Int(void)
+ 464          {
+ 465   1        if(adjust_count < 3)
+ 466   1        {
+ 467   2          while(1)
+ 468   2          {
+ 469   3            WDT_CTRL = 7;
+ 470   3            
+ 471   3            if((raw_data[sns_next] >= ADJUST_LINE))
+ 472   3            {
+ 473   4              if(pull_i_value[sns_next] < (511 - ADJUST_STE))
+ 474   4              {
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 9   
+
+ 475   5                pull_i_value[sns_next] += (1 + ADJUST_STE);
+ 476   5                CTK_PULL_I_SET(pull_i_value[sns_next]);//设置级数
+ 477   5      
+ 478   5                Set_Next_SNS();
+ 479   5                return;
+ 480   5              } 
+ 481   4              else
+ 482   4              {
+ 483   5                
+ 484   5                sns_next++;
+ 485   5                if(sns_next >= SNS_NUM)
+ 486   5                {
+ 487   6                    sns_next = 0;
+ 488   6                    adjust_count = 0;
+ 489   6                    adjust_done_flag = 1;
+ 490   6                }
+ 491   5                
+ 492   5                Set_Next_SNS();
+ 493   5                return;
+ 494   5              }
+ 495   4            }
+ 496   3            else
+ 497   3            { 
+ 498   4                n_base_line[sns_next] = base_line[sns_next] = raw_data[sns_next];
+ 499   4                sns_next++;
+ 500   4                if(sns_next >= SNS_NUM)
+ 501   4                {
+ 502   5                    if(adjust_count < 3)
+ 503   5                    {
+ 504   6                      adjust_count++;
+ 505   6                    }
+ 506   5      
+ 507   5                    sns_next = 0;
+ 508   5                    if(pull_i_value[sns_next] > (0))
+ 509   5                    {
+ 510   6                      pull_i_value[sns_next] -= (1);
+ 511   6                      CTK_PULL_I_SET(pull_i_value[sns_next]);//设置级数
+ 512   6                      Set_Next_SNS();
+ 513   6                      return;
+ 514   6                    }
+ 515   5                  
+ 516   5                    Set_Next_SNS();
+ 517   5                    break;
+ 518   5                }
+ 519   4      
+ 520   4                if(pull_i_value[sns_next] > (0))
+ 521   4                {
+ 522   5                  pull_i_value[sns_next] -= (1);
+ 523   5                  CTK_PULL_I_SET(pull_i_value[sns_next]);//设置级数
+ 524   5                  Set_Next_SNS();
+ 525   5                  return;
+ 526   5                }
+ 527   4                else
+ 528   4                {
+ 529   5                    Set_Next_SNS();
+ 530   5                    return;
+ 531   5                } 
+ 532   4            }
+ 533   3          }
+ 534   2        }
+ 535   1        
+ 536   1        if(adjust_count >= 3)
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 10  
+
+ 537   1        {
+ 538   2          while(1)
+ 539   2          {
+ 540   3            WDT_CTRL = 7;
+ 541   3            
+ 542   3            if((raw_data[sns_next] <= ADJUST_LINE))
+ 543   3            {
+ 544   4              if(pull_i_value[sns_next] > (0))
+ 545   4              {
+ 546   5                pull_i_value[sns_next] -= (1);
+ 547   5                CTK_PULL_I_SET(pull_i_value[sns_next]);//设置级数
+ 548   5      
+ 549   5                Set_Next_SNS();
+ 550   5                return;
+ 551   5              } 
+ 552   4              else
+ 553   4              {
+ 554   5                sns_next++;
+ 555   5                if(sns_next >= SNS_NUM)
+ 556   5                {
+ 557   6                    sns_next = 0;
+ 558   6                    adjust_count = 0;
+ 559   6                    adjust_done_flag = 1;
+ 560   6                }
+ 561   5                Set_Next_SNS();
+ 562   5                return;
+ 563   5              }
+ 564   4            }
+ 565   3            else
+ 566   3            { 
+ 567   4                n_base_line[sns_next] = base_line[sns_next] = raw_data[sns_next];
+ 568   4                sns_next++;
+ 569   4                if(sns_next >= SNS_NUM)
+ 570   4                {
+ 571   5                    sns_next = 0;
+ 572   5      
+ 573   5                    
+ 574   5                    if(adjust_count < 6)
+ 575   5                    {
+ 576   6                      adjust_count++;
+ 577   6                    }
+ 578   5                    if(adjust_count >= 6)
+ 579   5                    {
+ 580   6                      adjust_count = 0;
+ 581   6                      adjust_done_flag = 1;
+ 582   6                    }
+ 583   5                    Set_Next_SNS();
+ 584   5                    break;
+ 585   5                }
+ 586   4      
+ 587   4                if(pull_i_value[sns_next] < (511 - ADJUST_STE))
+ 588   4                {
+ 589   5                  pull_i_value[sns_next] += (1 + ADJUST_STE);
+ 590   5                  CTK_PULL_I_SET(pull_i_value[sns_next]);//设置级数
+ 591   5                  Set_Next_SNS();
+ 592   5                  return;
+ 593   5                }
+ 594   4                else
+ 595   4                {
+ 596   5                    Set_Next_SNS();
+ 597   5                    return;
+ 598   5                } 
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK                                                   08/01/2024 11:26:18 PAGE 11  
+
+ 599   4            }
+ 600   3          }
+ 601   2        }
+ 602   1      }
+ 603          #endif
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1534    ----
+   CONSTANT SIZE    =    236    ----
+   XDATA SIZE       =     57    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      1       1
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      5    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

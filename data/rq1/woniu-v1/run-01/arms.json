@@ -1,0 +1,8 @@
+{
+  "arms": [
+    "fixed_single_round",
+    "heuristic_routed",
+    "adaptive_rag_3way",
+    "rowen_trigger"
+  ]
+}

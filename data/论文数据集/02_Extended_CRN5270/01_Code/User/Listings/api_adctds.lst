@@ -1,0 +1,402 @@
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_ADCTDS
+OBJECT MODULE PLACED IN .\Objects\api_adctds.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_adctds.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Li
+                    -braries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Lib
+                    -raries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_adctds.lst) TABS(2) OBJECT(.\Objects\api_adctds.obj)
+
+line level    source
+
+   1          /*
+   2          * @file api_adctds.c 
+   3          * @brief 包含单片机AD的一些初始化和配置
+   4          * @version V1.0
+   5          * @author 
+   6          * @date 20200619
+   7          */
+   8          /*include--------------------------------------------------*/
+   9          #include "..\USER_HALL\inc\api_adctds.h"
+  10          #include "..\USER_APP\inc\app_work_statues.h"
+  11          
+  12          /*Private define----------------------------------------------------------*/
+  13          
+  14          #define ADCDEAL_TIMEBASE_MS  (10)                  //4MS时机                 
+  15          #define c_AD_SAMPLE_MAX     8                     //采样8次，这个参数不用改动，防止AD值累加平均出错
+  16          #define c_AD_SHIFT        3                       //右移3次平均
+  17          
+  18          /*ADC通道-----------------------------------------------------------------*/
+  19          enum{
+  20            WaterChk        = 0u, // 漏水AD
+  21            TDSTemperOut,         // TDS探头温度 OUT
+  22            TDSAdOut,             // TDS探头温度 OUT
+  23          #ifdef TDS_IN_EN  
+  24            TDSTemperIN ,         // TDS探头温度 IN   
+  25            TDSAdIN,              // TDS探头温度 IN
+  26          #endif  
+  27            AD_Array_Max,         // AD数组的最大成员数
+  28          };
+  29          
+  30          #define WATERLEAK_CHN  35U       //漏水AD通道35
+  31          #define TDSTEMPOUT_CHN 36u       //TDS探头温度 OUT通道36  
+  32          #define TDSOUT_CHN     25u       //TDS值 OUT通道2
+  33          #define TDSTEMPIN_CHN  11u      //TDS探头温度 OUT通道20   
+  34          #define TDSIN_CHN      6u      //TDS值 OUT通道2
+  35          
+  36          
+  37          /*ADC的参数缓存-----------------------------------------------------------*/
+  38          typedef struct
+  39          {
+  40            uint8_t ChkSpaceT;              // 采集AD的间隔时间
+  41            uint16_t  Temp[8];                // 采集的数组
+  42            uint8_t Addr;                   // 采集的第几个数
+  43            uint16_t  Mid;                    // 数组的中间值
+  44          }ADData_TypeDef;
+  45          
+  46          /*globle variable---------------------------------------------------------*/
+  47          xdata uint8_t g_TDSErrChk_en = C_TDSERR_CHKNONE; //tds故障检测使能变量
+  48          
+  49          /*Private Variable--------------------------------------------------------*/
+  50          //static xdata TimeDly_t s_ADCDeal_TimeDly;                            //
+  51          static xdata ADData_TypeDef d_AD[AD_Array_Max];
+  52          static xdata uint8_t s_ADCSCAN_Step = 0;                             // AD扫描通道
+  53          
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 2   
+
+  54          /*Function define---------------------------------------------------------*/
+  55          void ADC_channel_EN_fun(uint8_t adc_clkdiv,uint8_t adc_ch);
+  56          uint16_t Sort(uint16_t Sort[],uint8_t de_size);
+  57          void ADC_Delay_us(uint16_t us); 
+  58          
+  59          /**
+  60          *@ Description:ADC采集过程中的延时函数
+  61          * @param req - 延时us
+  62          *        uint us：1--2.38us@12MHz;10-11.8us@12MHz;100-106us@12MHz;1000-1.045ms                
+  63          * @param ind -
+  64          * @return none
+  65          */
+  66          void ADC_Delay_us(uint16_t us)
+  67          {
+  68   1        for (; us > 0; us--)
+  69   1        { 
+  70   2          WDT_CTRL = 0x07;           //清看门狗
+  71   2        }   
+  72   1      }
+  73          
+  74          /**
+  75          *@ Description:ADC通道选择切换
+  76          * @param req - adc_clkdiv adc时钟分频
+  77                         0:8MHZ
+  78                         1:6MHZ
+  79                         2:4MHZ
+  80                         3:3MHZ
+  81          * @param ind - adc通道0~43
+  82          * @return none
+  83          */
+  84          void ADC_channel_EN_fun(uint8_t adc_clkdiv,uint8_t adc_ch)
+  85          {
+  86   1        ADC_ADCK_SET(adc_clkdiv);
+  87   1        ADC_ADDR_SET(adc_ch);
+  88   1      }
+  89          
+  90          /**
+  91          *@ Description:Get_WaterLeak_12bitAD:主函数4ms循环扫描程序
+  92          * @param req - none
+  93          * @param ind - none.
+  94          * @return 漏水的AD值
+  95          */
+  96          uint16_t Get_WaterLeak_12bitAD(void)
+  97          {
+  98   1        return d_AD[WaterChk].Mid;        //返回漏水保护的AD值
+  99   1      }
+ 100          
+ 101          /**
+ 102          *@ Description:Get_Temperature_10bitAD:主函数4ms循环扫描程序
+ 103          * @param req - channel
+ 104                         0:返回进水TDS值温度AD值
+ 105                         1:返回出水TDS值温度AD值
+ 106          * @param ind - none.
+ 107          * @return none
+ 108          */
+ 109          uint16_t Get_Temperature_10bitAD(uint8_t channel)
+ 110          {
+ 111   1        if (channel == 0){
+ 112   2          return d_AD[TDSTemperIN].Mid;
+ 113   2        }
+ 114   1        else {
+ 115   2          return d_AD[TDSTemperOut].Mid;
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 3   
+
+ 116   2        }
+ 117   1      }
+ 118          
+ 119          /**
+ 120          *@ Description:Get_Temperature_10bitAD:主函数4ms循环扫描程序
+ 121          * @param req - channel
+ 122                         0:返回进水TDS值AD值
+ 123                         1:返回出水TDS值AD值
+ 124          * @param ind - none.
+ 125          * @return none
+ 126          */
+ 127          uint16_t Get_TDS_10bitAD_20us(uint8_t channel)
+ 128          {
+ 129   1        if (channel == 0){
+ 130   2          return d_AD[TDSAdIN].Mid;
+ 131   2        }
+ 132   1        else {
+ 133   2          return d_AD[TDSAdOut].Mid;
+ 134   2        } 
+ 135   1      }
+ 136          
+ 137          
+ 138          /**
+ 139          *@ Description:TDS_ad_scan_mainloop:主函数4ms循环扫描程序
+ 140          * @param req - none
+ 141          * @param ind - none.
+ 142          * @return none
+ 143          */
+ 144          void TDS_ad_scan_mainloop(void)
+ 145          {
+ 146   1        xdata uint16_t de_AdTemp;
+ 147   1        /*漏水保护通道采集-----------------------------*/   
+ 148   1          if (s_ADCSCAN_Step == WaterChk){
+ 149   2            if (d_AD[WaterChk].Addr < c_AD_SAMPLE_MAX){
+ 150   3              d_AD[WaterChk].ChkSpaceT++;
+ 151   3              if (d_AD[WaterChk].ChkSpaceT > 3){
+ 152   4                d_AD[WaterChk].ChkSpaceT = 0;
+ 153   4                ADC_channel_EN_fun(2,WATERLEAK_CHN);
+ 154   4                          
+ 155   4                PWATERVCC_H;
+ 156   4                /*5us*/
+ 157   4                ADC_Delay_us(2);
+ 158   4                
+ 159   4                /*AD采集完成用时18us*/
+ 160   4                ADC_SCAN_EN;           //开启ADC扫描
+ 161   4                while(!(IRCON1&0x10)); //
+ 162   4                ADC_INT_FLAG_CLR;
+ 163   4                
+ 164   4                PWATERVCC_L;
+ 165   4                          
+ 166   4                de_AdTemp = (uint16_t)(ADC_RDATAH&0x0F);
+ 167   4                de_AdTemp <<= 8;
+ 168   4                de_AdTemp += (uint16_t)ADC_RDATAL;
+ 169   4                
+ 170   4                d_AD[WaterChk].Temp[d_AD[WaterChk].Addr++] = de_AdTemp;       // 读取AD值 12Bit
+ 171   4              }
+ 172   3            }
+ 173   2            else{
+ 174   3              d_AD[WaterChk].Mid = Sort(d_AD[WaterChk].Temp,c_AD_SAMPLE_MAX); 
+ 175   3              d_AD[WaterChk].Addr = 0;
+ 176   3            }
+ 177   2          }
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 4   
+
+ 178   1          /*TDSOUT 温度采集-------------------------------*/
+ 179   1          else if (s_ADCSCAN_Step == TDSTemperOut){
+ 180   2            if (d_AD[TDSTemperOut].Addr < c_AD_SAMPLE_MAX){
+ 181   3              d_AD[TDSTemperOut].ChkSpaceT++;
+ 182   3              if (d_AD[TDSTemperOut].ChkSpaceT >= 4){
+ 183   4                d_AD[TDSTemperOut].ChkSpaceT = 0;
+ 184   4                
+ 185   4                ADC_channel_EN_fun(2,TDSTEMPOUT_CHN);
+ 186   4                
+ 187   4                ADC_SCAN_EN;           //开启ADC扫描
+ 188   4                while(!(IRCON1&0x10));
+ 189   4                ADC_INT_FLAG_CLR;         
+ 190   4                
+ 191   4                de_AdTemp = (uint16_t)(ADC_RDATAH&0x0F);
+ 192   4                de_AdTemp <<= 8;
+ 193   4                de_AdTemp += (uint16_t)ADC_RDATAL;
+ 194   4                de_AdTemp >>= 2;
+ 195   4                
+ 196   4                d_AD[TDSTemperOut].Temp[d_AD[TDSTemperOut].Addr++] = de_AdTemp;       // 读取AD值 12Bit
+ 197   4              }
+ 198   3            }
+ 199   2            else{
+ 200   3                d_AD[TDSTemperOut].Mid = Sort(d_AD[TDSTemperOut].Temp,c_AD_SAMPLE_MAX);
+ 201   3                d_AD[TDSTemperOut].Addr = 0;          
+ 202   3            }
+ 203   2          }
+ 204   1          /*TDSOUT TDSAD采集*/
+ 205   1          else if (s_ADCSCAN_Step == TDSAdOut){
+ 206   2            if ((g_State_Work == C_WorkState_FClrWarn) || (g_State_Work == C_WorkState_Water)){
+ 207   3              g_TDSErrChk_en |= C_TDSOUT_ERREN;
+ 208   3              if (d_AD[TDSAdOut].Addr < c_AD_SAMPLE_MAX){
+ 209   4                d_AD[TDSAdOut].ChkSpaceT++;
+ 210   4                if (d_AD[TDSAdOut].ChkSpaceT >= 4){
+ 211   5                  d_AD[TDSAdOut].ChkSpaceT = 0;
+ 212   5                  
+ 213   5                  ADC_channel_EN_fun(2,TDSOUT_CHN);
+ 214   5                  
+ 215   5                  EA = 0;                      //关总中断；
+ 216   5                  /*正传放电电压时间20us*/
+ 217   5                  PTDSOUTVCC_H;
+ 218   5                  PTDSOUTGND_L;
+ 219   5                  ADC_channel_EN_fun(2,TDSOUT_CHN);
+ 220   5                  ADC_Delay_us(10);
+ 221   5                  
+ 222   5                  /*反转放电到采集结束20us*/
+ 223   5                  PTDSOUTVCC_L;
+ 224   5                  PTDSOUTGND_H; 
+ 225   5                  ADC_channel_EN_fun(2,TDSOUT_CHN);
+ 226   5                  ADC_SCAN_EN;                //开启ADC扫描
+ 227   5                  while(!(IRCON1&0x10));
+ 228   5                  ADC_INT_FLAG_CLR; 
+ 229   5                  
+ 230   5                  PTDSOUTGND_L;
+ 231   5                  EA = 1;                     //开总中断；
+ 232   5                
+ 233   5                  de_AdTemp = (uint16_t)(ADC_RDATAH&0x0F);
+ 234   5                  de_AdTemp <<= 8;
+ 235   5                  de_AdTemp += (uint16_t)ADC_RDATAL;
+ 236   5                  de_AdTemp >>= 2;
+ 237   5      
+ 238   5                  d_AD[TDSAdOut].Temp[d_AD[TDSAdOut].Addr++] = de_AdTemp;       // 读取AD值 10Bit
+ 239   5                }
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 5   
+
+ 240   4              }
+ 241   3            else {
+ 242   4                  d_AD[TDSAdOut].Mid = Sort(d_AD[TDSAdOut].Temp,c_AD_SAMPLE_MAX);
+ 243   4                  d_AD[TDSAdOut].Addr = 0;        
+ 244   4              }
+ 245   3            }
+ 246   2            else{
+ 247   3              d_AD[TDSAdOut].Addr = 0;
+ 248   3            }
+ 249   2          }
+ 250   1      #ifdef TDS_IN_EN      
+ 251   1          /*TDSIN 温度采集-------------------------------*/
+ 252   1          else if (s_ADCSCAN_Step == TDSTemperIN){
+ 253   2            if (d_AD[TDSTemperIN].Addr < c_AD_SAMPLE_MAX){
+ 254   3              d_AD[TDSTemperIN].ChkSpaceT++;
+ 255   3              if (d_AD[TDSTemperIN].ChkSpaceT >= 4){
+ 256   4                d_AD[TDSTemperIN].ChkSpaceT = 0;
+ 257   4                
+ 258   4                ADC_channel_EN_fun(2,TDSTEMPIN_CHN);
+ 259   4                
+ 260   4                ADC_SCAN_EN;           //开启ADC扫描
+ 261   4                while(!(IRCON1&0x10));
+ 262   4                ADC_INT_FLAG_CLR;         
+ 263   4                
+ 264   4                de_AdTemp = (uint16_t)(ADC_RDATAH&0x0F);
+ 265   4                de_AdTemp <<= 8;
+ 266   4                de_AdTemp += (uint16_t)ADC_RDATAL;
+ 267   4                de_AdTemp >>= 2;
+ 268   4                
+ 269   4                d_AD[TDSTemperIN].Temp[d_AD[TDSTemperIN].Addr++] = de_AdTemp;       // 读取AD值 12Bit
+ 270   4              }
+ 271   3            }
+ 272   2            else{
+ 273   3                d_AD[TDSTemperIN].Mid = Sort(d_AD[TDSTemperIN].Temp,c_AD_SAMPLE_MAX);
+ 274   3                d_AD[TDSTemperIN].Addr = 0;         
+ 275   3            }
+ 276   2          }
+ 277   1          /*TDSIN TDSAD采集*/
+ 278   1          else if (s_ADCSCAN_Step == TDSAdIN){
+ 279   2      //      if ((g_State_Work == C_WorkState_FClrWarn) || (g_State_Work == C_WorkState_Water)){
+ 280   2              g_TDSErrChk_en |= C_TDSIN_ERREN;
+ 281   2              if (d_AD[TDSAdIN].Addr < c_AD_SAMPLE_MAX){
+ 282   3                d_AD[TDSAdIN].ChkSpaceT++;
+ 283   3                if (d_AD[TDSAdIN].ChkSpaceT >= 4){
+ 284   4                  d_AD[TDSAdIN].ChkSpaceT = 0;
+ 285   4                  
+ 286   4                  ADC_channel_EN_fun(2,TDSIN_CHN);
+ 287   4                  
+ 288   4                  EA = 0;                      //关总中断；
+ 289   4      
+ 290   4                  PTDSINGND_L;            
+ 291   4                  PTDSINVCC_H;
+ 292   4                  ADC_channel_EN_fun(2,TDSIN_CHN);
+ 293   4                  ADC_Delay_us(10);
+ 294   4                  
+ 295   4                  PTDSINVCC_L;
+ 296   4                  PTDSINGND_H;            
+ 297   4                  ADC_channel_EN_fun(2,TDSIN_CHN);
+ 298   4                  ADC_SCAN_EN;                //开启ADC扫描
+ 299   4                  while(!(IRCON1&0x10));      //
+ 300   4                  ADC_INT_FLAG_CLR; 
+ 301   4                  
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 6   
+
+ 302   4                  PTDSINGND_L;
+ 303   4                  EA = 1;                     //开总中断；
+ 304   4                
+ 305   4                  de_AdTemp = (uint16_t)(ADC_RDATAH&0x0F);
+ 306   4                  de_AdTemp <<= 8;
+ 307   4                  de_AdTemp += (uint16_t)ADC_RDATAL;
+ 308   4                  de_AdTemp >>= 2;
+ 309   4      
+ 310   4                  d_AD[TDSAdIN].Temp[d_AD[TDSAdIN].Addr++] = de_AdTemp;       // 读取AD值 10Bit
+ 311   4                }
+ 312   3              }
+ 313   2            else {
+ 314   3                  d_AD[TDSAdIN].Mid = Sort(d_AD[TDSAdIN].Temp,c_AD_SAMPLE_MAX);
+ 315   3                  d_AD[TDSAdIN].Addr = 0;         
+ 316   3              }
+ 317   2      //      }
+ 318   2      //      else{
+ 319   2      //        d_AD[TDSAdIN].Addr = 0;
+ 320   2      //      }
+ 321   2          }
+ 322   1      #endif    
+ 323   1          s_ADCSCAN_Step++;
+ 324   1          if (s_ADCSCAN_Step >= AD_Array_Max){
+ 325   2            s_ADCSCAN_Step = 0;
+ 326   2          }
+ 327   1      }
+ 328          
+ 329          // 冒泡法排序，返回中间值
+ 330          uint16_t Sort(uint16_t Sort[],uint8_t de_size)
+ 331          {
+ 332   1        uint8_t x,y;
+ 333   1        uint16_t Sort_Temp;
+ 334   1        
+ 335   1        if(de_size > 0)
+ 336   1          de_size -= 1;
+ 337   1        else
+ 338   1          return 0;
+ 339   1      
+ 340   1        for(y=0;y<de_size;y++)
+ 341   1          for(x=0;x<de_size-y;x++)
+ 342   1            if(Sort[x] < Sort[x+1])
+ 343   1            {
+ 344   2              Sort_Temp = Sort[x];
+ 345   2              Sort[x]   = Sort[x+1];
+ 346   2              Sort[x+1] = Sort_Temp;
+ 347   2            }
+ 348   1      
+ 349   1        return Sort[de_size/2];
+ 350   1      }
+ 351          
+ 352          
+ 353          
+ 354          
+ 355          
+ 356          
+ 357          
+ 358          
+ 359          
+ 360          
+ 361          
+
+
+C51 COMPILER V9.54   API_ADCTDS                                                            08/01/2024 11:26:11 PAGE 7   
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1199    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =    102       2
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----       8
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

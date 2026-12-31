@@ -1,0 +1,725 @@
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_FAUCET_PROTOCOL
+OBJECT MODULE PLACED IN .\Objects\api_faucet_protocol.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_faucet_protocol.c OMF2 OPTIMIZE(8,SPEED) BROWSE INC
+                    -DIR(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\i
+                    -nc;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_faucet_protocol.lst) TABS(2) OBJECT(.\Objects\api_fa
+                    -ucet_protocol.obj)
+
+line level    source
+
+   1          ///*************************************************
+   2          //Copyright: chipsun 2020
+   3          //File name: mainbord_uart_protocol.c
+   4          //Author: 
+   5          //Version: V00
+   6          //Description:与主板通讯协议层
+   7          
+   8          //Others:
+   9          //Log:20200611 初版
+  10          //*************************************************/
+  11          ///*include--------------------------------------------------------------------*/
+  12           #include "MCU_Init.h"
+  13           #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  14           #include "..\USER_HALL\inc\api_faucet_protocol.h"
+  15           #include "..\USER_APP\inc\app_work_statues.h"
+  16           #include "..\USER_APP\inc\app_error_deal.h"
+  17           #include "..\USER_APP\inc\app_filter_deal.h"
+  18           #include "..\USER_APP\inc\app_key_deal.h"
+  19           #include "..\USER_APP\inc\app_buzz_deal.h"
+  20           #include "..\USER_APP\inc\app_data_keep.h"
+  21           #include "..\USER_APP\Inc\app_tds_cal.h"
+  22           #include "..\USER_APP\inc\app_factory_test.h" 
+  23           #include "..\USER_APP\inc\app_ui_display.h"
+  24           #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  25           #include "..\USER_HALL\inc\api_faucetbuzzer_drv.h"
+  26          ///*define---------------------------------------------------------------------*/
+  27          ///*时基*/
+  28          
+  29          #define UARTSCAN_TIMEBASE_MS  (10)    // 10ms.时基
+  30          
+  31          #define C_PWER_ON_DLYTIME   50        //龙头上电蜂鸣器鸣叫延时
+  32          
+  33          //上传给龙头指令
+  34          enum
+  35          {
+  36             C_LONGTOU_ORDER0_03 = 0x03,   
+  37             C_LONGTOU_ORDER1_10 = 0x10,
+  38             C_LONGTOU_ORDER2_9d = 0x9d,
+  39             C_LONGTOU_ORDER3_08 = 0x08,
+  40             C_LONGTOU_ORDER4_00 = 0x00,
+  41             C_LONGTOU_ORDER5_09 = 0x09,
+  42             C_LONGTOU_ORDER6_12 = 0x12,
+  43                                     
+  44          };
+  45          
+  46          //发送数组的下标
+  47          enum
+  48          {
+  49             C_LONGTOU_ORDER0 = 0,   
+  50             C_LONGTOU_ORDER1, 
+  51             C_LONGTOU_ORDER2, 
+  52             C_LONGTOU_ORDER3,
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 2   
+
+  53             C_LONGTOU_ORDER4 ,
+  54             C_LONGTOU_ORDER5, 
+  55             C_LONGTOU_ORDER6,
+  56             C_LONGTOU_ORDER7_LED1,
+  57             C_LONGTOU_ORDER8_LED2,
+  58             C_LONGTOU_ORDER9_LED3,
+  59             C_LONGTOU_ORDER10_LED_Liangdu,
+  60             C_LONGTOU_ORDER11_LED22_5L,
+  61             C_LONGTOU_ORDER12_LED23_3L,
+  62             C_LONGTOU_ORDER13_LED24_1_5L,
+  63             C_LONGTOU_ORDER14_LED25_0_5L,
+  64             C_LONGTOU_ORDER15_LED26_RawWaterTDS,
+  65             C_LONGTOU_ORDER16_LED27_FilterRed,
+  66             C_LONGTOU_ORDER17_LED28_FilterYellow,
+  67             C_LONGTOU_ORDER18_LED29_DrinkingWaterTDS,
+  68             C_LONGTOU_ORDER19_LED30_FilterBlue,
+  69             C_LONGTOU_ORDER20_LED32_WaterYield,
+  70             C_LONGTOU_ORDER21_LED33_WaterLife,
+  71             C_LONGTOU_ORDER22_LED34_DrinkingWater,
+  72             C_LONGTOU_ORDER23_LED35_OutWater, 
+  73             C_LONGTOU_ORDER24_LED36_Buzzer_EN,
+  74             C_LONGTOU_ORDER25_CHECKSUM1,
+  75             C_LONGTOU_ORDER26_CHECKSUM2,
+  76             
+  77             C_LONGTOU_ORDER27_DATALONG,
+  78             
+  79          };
+  80          
+  81          ///*命令字*/
+  82          enum
+  83          {
+  84            c_Uart_KEY_VALUE  = 0x04,         // 按键值
+  85            
+  86          };
+  87          
+  88          
+  89          
+  90          
+  91          
+  92          typedef struct
+  93          {
+  94            uint8_t Send_Data[C_TXD_SIZE_MAX];    //Tx.发送数据.数组
+  95            uint8_t Send_Data_Len;          //Tx.发送数据.帧长度
+  96            uint8_t Send_DataLen_Cnt;       //Tx.发送数据.次数计数
+  97            
+  98            uint8_t Recv_Data[C_RXD_SIZE_MAX];    //Rx.接收数据.数组
+  99            uint8_t Recv_Data_Len;          //Rx.接收数据.帧长度
+ 100            uint8_t Recv_DataLen_Cnt;       //Rx.接收数据.次数计数
+ 101            
+ 102            uint8_t Recv_Data_Buffer[C_RXD_SIZE_MAX]; //Rx.接收数据.备份数组
+ 103            uint8_t Recv_Data_OverTimer;        //Rx.接收字符间隔.超时计数器
+ 104            uint8_t Rxd_State;            //Rx.接收状态步骤
+ 105            uint16_t RxLost_Timer;          //Rx.通讯失联计时 (非必要)
+ 106            uint8_t Recv_SecretKey;         //Rx.接收密钥 (抗干扰强,可不要)
+ 107            uint8_t Send_SecretKey;         //Tx.发送密钥 (抗干扰强,可不要)
+ 108            uint8_t Send_Free_Timer;        //Tx.释放空闲计时
+ 109            uint8_t Send_Repeat_Timer;        //Tx.重复发送计时
+ 110            
+ 111            // 位域定义
+ 112            uint8_t b_Rx_State:1;         //Rx.flag.接收数据.状态   //暂不使用
+ 113            uint8_t b_Rx_Success:1;         //Rx.flag.接收数据.成功
+ 114            uint8_t b_Rx_Normal:1;          //Rx.flag.接收数据.有效
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 3   
+
+ 115            uint8_t b_Rx_Lost:1;          //Rx.flag.接收数据.丢失
+ 116            uint8_t b_Tx_Event:1;         //Tx.flag.发送数据.新事件
+ 117            uint8_t b_Tx_Use:1;           //Tx.flag.发送数据.发送中
+ 118            uint8_t b_Tx_Timing:1;          //Tx.flag.发送数据.固定频次发送
+ 119            uint8_t b_Tx_Host:1;          //Tx.flag.发送数据.主从机制
+ 120            uint8_t b_Tx_Idle:1;          //Tx.flag.发送数据.空闲
+ 121            
+ 122          } CS_UART_TypeDef;
+ 123          //xdata CS_UART_TypeDef Uart_Dust;        //定义串口寄存器.显示板 (uart1)
+ 124          
+ 125          
+ 126          /*------接收.状态------*/
+ 127          typedef enum
+ 128          {
+ 129            RXD_STAT_IDLE   = 0x00U,  // 空闲状态.查找帧头 (HEAD)
+ 130            RXD_STAT_SIZE   = 0x01U,  // 判断状态.数据帧.长度
+ 131            RXD_STAT_RECV   = 0x02U,  // 接收状态.数据缓存
+ 132            RXD_STAT_CHECK    = 0x03U,  // 校验状态.等待释放
+ 133          }RX_CodeStatus_t;
+ 134          
+ 135          /*------按键.状态------*/
+ 136          typedef enum
+ 137          {
+ 138            KEY_VALUE_NC  = 0,
+ 139            WaterYield_KEY_VALUE1    = 1,     // 水量键龙头发送键值
+ 140            WaterLife_KEY_VALUE2     = 2,     // 生活键龙头发送键值
+ 141            DrinkingWater_KEY_VALUE4 = 4,     // 直饮键龙头发送键值
+ 142            OutWater_KEY_VALUE8      = 8,     // 出水键龙头发送键值
+ 143          }Key_VALUE;
+ 144          
+ 145          
+ 146          
+ 147          xdata uint8_t g_KEY_VALUE = 0;      //龙头下发的按键值
+ 148          xdata uint8_t g_LifeWater = 0;      // 0 表示关闭  1生活水、2直饮水切换变量
+ 149          
+ 150          
+ 151          bit g_F_TX1_EN = 0;    //发送数据标志位
+ 152          bit g_F_OutWater = 0;  //出水标志 0 不出水  1出水
+ 153          bit g_F_RX_Error = 0;  //通信错误标志
+ 154          bit g_Pwer_FaucetBuz = 0;                 //龙头上电蜂鸣器鸣叫一声
+ 155          
+ 156          xdata uint8_t g_KEY_VALUE_Old = 0; //旧按键值
+ 157          
+ 158          xdata  uint8_t g_WaterYield_KEY_Cnt =C_WaterYield_ALL;  //水量触摸按键计数
+ 159          xdata  uint8_t g_DrinkingWater_KEY_Cnt =0;  //直饮水量触摸按键计数
+ 160          xdata  uint8_t g_WaterLife_KEY_Cnt =0;  //生活水量触摸按键计数
+ 161          
+ 162          xdata   uint8_t g_OutWaterYield_Buf[5] ={0,1,3,6,10};  //出水量数组
+ 163          xdata   uint8_t g_OutWaterYield_LED_fun = 0; //出水量图标显示变量
+ 164          
+ 165          /*Global Variable-------------------------------------------*/
+ 166          xdata uint8_t g_LED1_Display = 0x00;      // 第一个数码显示值
+ 167          xdata uint8_t g_LED2_Display = 0;     // 第二个数码显示值
+ 168          xdata uint8_t g_LED3_Display = 0;     // 第三个数码显示值
+ 169          xdata uint8_t g_LED_Liangdu = 0xFF;     // 三个数码的亮度
+ 170          xdata uint8_t g_LED22_5L = 0;         // 5L 图标
+ 171          xdata uint8_t g_LED23_3L = 0;         // 3L 图标
+ 172          xdata uint8_t g_LED24_1_5L = 0;         // 1.5L 图标
+ 173          xdata uint8_t g_LED25_0_5L = 0;         //0.5L 图标
+ 174          xdata uint8_t g_LED26_RawWaterTDS = 0;          //原水tds图标
+ 175          xdata uint8_t g_LED27_FilterRed = 0;          //滤芯红灯图标
+ 176          xdata uint8_t g_LED28_FilterYellow = 0;         //滤芯黄灯图标
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 4   
+
+ 177          xdata uint8_t g_LED29_DrinkingWaterTDS = 0;         //直饮tds水图标
+ 178          xdata uint8_t g_LED30_FilterBlue = 0;           //滤芯蓝灯
+ 179          xdata uint8_t g_LED32_WaterYield = 0;           //出水量开关图标
+ 180          xdata uint8_t g_LED33_WaterLife = 0;            //生活水量开关图标
+ 181          xdata uint8_t g_LED34_DrinkingWater = 0;            //直饮水量开关图标
+ 182          xdata uint8_t g_LED35_OutWater = 0;           //出水开关图标
+ 183          xdata uint8_t g_Buzzer_EN = 0;            //
+ 184          
+ 185          xdata uint8_t g_Work_Mode = 0;            //工作状态
+ 186          
+ 187          //xdata CS_UART_TypeDef Uart_Tap;         //定义串口寄存器.龙头板 (uart0) (接调试TFT显示板)
+ 188          xdata CS_UART_TypeDef Uart_Dust;        //定义串口寄存器.显示板 (uart1)
+ 189          /*private Variable---------------------------------------*/
+ 190          static xdata uint8_t s_WaterYield_KEY_pre = C_WaterYield_ALL; //
+ 191          
+ 192          static xdata uint8_t LED1_Display_temp = 0;
+ 193          static xdata uint8_t LED2_Display_temp = 0;
+ 194          static xdata uint8_t LED3_Display_temp = 0;
+ 195            
+ 196          static xdata uint8_t LED_Liangdu_temp = 0;
+ 197          static xdata uint8_t LED22_5L_temp = 0;
+ 198          static xdata uint8_t LED23_3L_temp = 0;
+ 199          static xdata uint8_t LED24_1_5L_temp = 0;
+ 200          static xdata uint8_t LED25_0_5L_temp = 0;
+ 201          static xdata uint8_t LED26_RawWaterTDS_temp = 0;
+ 202          static xdata uint8_t LED27_FilterRed_temp = 0;
+ 203          static xdata uint8_t LED28_FilterYellow_temp = 0;
+ 204          static xdata uint8_t LED29_DrinkingWaterTDS_temp = 0;
+ 205          static xdata uint8_t LED30_FilterBlue_temp = 0;
+ 206          static xdata uint8_t LED32_WaterYield_temp = 0;
+ 207          static xdata uint8_t LED33_WaterLife_temp = 0;
+ 208          static xdata uint8_t LED34_DrinkingWater_temp = 0;
+ 209          static xdata uint8_t LED35_OutWater_temp = 0;
+ 210          static xdata uint8_t Buzzer_EN_temp = 0;
+ 211          
+ 212          static xdata uint8_t s_Pwer_on_buz_cnt = C_PWER_ON_DLYTIME;
+ 213          
+ 214          bit s_keylock_pw = 0;   //上电定量按键锁存
+ 215          //==============================================================================//
+ 216          /*
+ 217           *@Function   : void Uart_Ram_Init(void)
+ 218           *@Description  : uart变量.初始化
+ 219           *@param in   : none
+ 220           *@param    : none
+ 221           *@return   : none
+ 222           */
+ 223          //==============================================================================//
+ 224          void Uart_Ram_Init(void)
+ 225          {
+ 226   1        xdata uint8_t i;
+ 227   1      
+ 228   1        for(i = 0; i < C_RXD_SIZE_MAX; i++)
+ 229   1        {
+ 230   2      
+ 231   2          
+ 232   2          Uart_Dust.Recv_Data[i] = 0;     //Recv.data clr
+ 233   2          Uart_Dust.Recv_Data_Buffer[i] = 0;
+ 234   2        }
+ 235   1        Uart_Dust.Rxd_State = RXD_STAT_IDLE;
+ 236   1          /*龙头的通讯故障延时*/
+ 237   1        Uart_Dust.Recv_Data_OverTimer = c_Rx_OverTimer_Max;
+ 238   1        Uart_Dust.Recv_DataLen_Cnt = 0;
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 5   
+
+ 239   1      
+ 240   1      }
+ 241          
+ 242          
+ 243          //==============================================================================//
+ 244          /*
+ 245           *@Function   : void Uart1_Rx_IR_Callback_fun(uint8_t rx_data)
+ 246           *@Description  : UART1.返回串口的接收数据 (中断调用)
+ 247           *@param in   : rx_data
+ 248           *@param    : none
+ 249           *@return   : *Uart_Dust.Recv_Data
+ 250           */
+ 251          //==============================================================================//
+ 252          void Uart1_Rx_IR_Callback_fun(uint8_t rx_data)
+ 253          {
+ 254   1        switch(Uart_Dust.Rxd_State)
+ 255   1        {
+ 256   2          case RXD_STAT_IDLE:   
+ 257   2          {
+ 258   3            if ((rx_data == UART_DUST_RECV_HEADER_CODE)&&(Uart_Dust.Recv_DataLen_Cnt == 0)) //CODE1.帧头校验
+ 259   3            {
+ 260   4              Uart_Dust.Recv_DataLen_Cnt = 0;
+ 261   4              Uart_Dust.Recv_Data[Uart_Dust.Recv_DataLen_Cnt] = rx_data;  //数据有效.存放到数组
+ 262   4              Uart_Dust.Recv_DataLen_Cnt ++;      //数组指针+1
+ 263   4              Uart_Dust.Rxd_State = RXD_STAT_SIZE;  //下一个接收状态
+ 264   4            }
+ 265   3      
+ 266   3            //无效数据则丢弃.0
+ 267   3          }break;
+ 268   2          
+ 269   2          case RXD_STAT_SIZE:   
+ 270   2          {
+ 271   3          
+ 272   3            if (rx_data == UART_DUST_RECV_HEADER_CODE)  //
+ 273   3            {
+ 274   4              Uart_Dust.Recv_Data[Uart_Dust.Recv_DataLen_Cnt] = rx_data;  //数据数组
+ 275   4               Uart_Dust.Recv_DataLen_Cnt ++;     // 数组指针+1
+ 276   4      
+ 277   4              Uart_Dust.Rxd_State = RXD_STAT_RECV;  //下一个接收状态
+ 278   4            }
+ 279   3            else            //无效数据则丢弃
+ 280   3            {
+ 281   4              Uart_Dust.Rxd_State = RXD_STAT_IDLE;    //数据丢弃.返回空闲状态
+ 282   4              Uart_Dust.Recv_DataLen_Cnt = 0;
+ 283   4            }
+ 284   3          }break;
+ 285   2          
+ 286   2          case RXD_STAT_RECV:   //02.接收状态.数据缓存
+ 287   2          {
+ 288   3            
+ 289   3              Uart_Dust.Recv_Data[Uart_Dust.Recv_DataLen_Cnt] = rx_data;  //存放到数组
+ 290   3              Uart_Dust.Recv_DataLen_Cnt ++;          //数组指针+1
+ 291   3              
+ 292   3              if (Uart_Dust.Recv_DataLen_Cnt >= UART_DUST_CONVEY_FHE_LEN) //接收完毕
+ 293   3              {  
+ 294   4                   Uart_Dust.Recv_DataLen_Cnt = 0;
+ 295   4                    Uart_Dust.b_Rx_Success = 1;       //校验通过.成功
+ 296   4                
+ 297   4                 Uart_Dust.Rxd_State = RXD_STAT_IDLE;
+ 298   4              }
+ 299   3      
+ 300   3          }
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 6   
+
+ 301   2          break;
+ 302   2          
+ 303   2          default:
+ 304   2          {
+ 305   3            Uart_Dust.Rxd_State = RXD_STAT_IDLE;    //其他.返回空闲状态
+ 306   3          }break;
+ 307   2        }
+ 308   1      
+ 309   1        //Uart_Dust.Recv_Data_OverTimer = c_Rx_OverTimer_Max;   //接收到数据.超时计数器.赋值
+ 310   1      }
+ 311          
+ 312          //==============================================================================//
+ 313          /*
+ 314           *@Function   :uint16_t factory_crc16 (uint8_t *bufData, uint16_t buflen)
+ 315           *@Description  : （CRC）计算
+ 316           *@param in   : *bufData  buflen
+ 317           *@param    : none
+ 318           *@return   : TCPCRC;
+ 319           */
+ 320          //==============================================================================//
+ 321          
+ 322          
+ 323          uint16_t factory_crc16 (uint8_t *bufData, uint16_t buflen)
+ 324          {
+ 325   1          uint16_t TCPCRC = 0xffff;
+ 326   1          uint16_t POLYNOMIAL = 0xa001;
+ 327   1          uint8_t i, j;
+ 328   1         
+ 329   1          for (i = 0; i < buflen; i++)
+ 330   1          {
+ 331   2              TCPCRC ^= bufData[i];
+ 332   2              for (j = 0; j < 8; j++)
+ 333   2              {
+ 334   3                  if ((TCPCRC & 0x0001) != 0)
+ 335   3                  {
+ 336   4                      TCPCRC >>= 1;
+ 337   4                      TCPCRC ^= POLYNOMIAL;
+ 338   4                  }
+ 339   3                  else
+ 340   3                  {
+ 341   4                      TCPCRC >>= 1;
+ 342   4                  }
+ 343   3              }
+ 344   2          }
+ 345   1          return TCPCRC;
+ 346   1      }
+ 347          
+ 348          
+ 349          
+ 350          
+ 351          void Uart1_RX_Serve_mainloop(void)
+ 352          {
+ 353   1         uint16_t Recv_checksum,crc16_checksum=0;
+ 354   1         static uint8_t receive_size = 0;  //计数接收数据大小变量缓存
+ 355   1        
+ 356   1        if(Uart_Dust.b_Rx_Success)
+ 357   1        {
+ 358   2            Uart_Dust.b_Rx_Success = 0;
+ 359   2           if((Uart_Dust.Recv_Data[0] = UART_DUST_RECV_HEADER_CODE)&& (Uart_Dust.Recv_Data[1] == UART_DUST_RECV_HE
+             -ADER_CODE))
+ 360   2            {
+ 361   3              receive_size = sizeof(Uart_Dust.Recv_Data);
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 7   
+
+ 362   3               
+ 363   3              Recv_checksum = (Uart_Dust.Recv_Data[receive_size-1]<<8)|(Uart_Dust.Recv_Data[receive_size-2]);
+ 364   3              crc16_checksum = factory_crc16 (Uart_Dust.Recv_Data,receive_size-2); //11
+ 365   3              if(crc16_checksum == Recv_checksum)
+ 366   3              {
+ 367   4                g_F_RX_Error = 0;
+ 368   4                g_KEY_VALUE = Uart_Dust.Recv_Data[c_Uart_KEY_VALUE];  
+ 369   4                Uart_Dust.Recv_Data_OverTimer = c_Rx_OverTimer_Max;                   
+ 370   4                /*厂测测试龙头串口*/
+ 371   4                g_factap_uart_ok_f = 1;         
+ 372   4              }
+ 373   3            
+ 374   3            }
+ 375   2         }
+ 376   1      }
+ 377          
+ 378          //------------------------------------------------------------------------------//
+ 379          /*
+ 380           *@Function   : void Dust_Uart_Linklost_fun(void)
+ 381           *@Description  : Dust.通讯丢失监测
+ 382           *@param in   : none
+ 383           *@param    : none
+ 384           *@return   : none
+ 385           */
+ 386          //------------------------------------------------------------------------------//
+ 387          void Dust_Uart_Linklost_fun(void)
+ 388          { 
+ 389   1        // 
+ 390   1        if (Uart_Dust.Recv_Data_OverTimer != 0)
+ 391   1        {
+ 392   2          Uart_Dust.Recv_Data_OverTimer --;
+ 393   2          
+ 394   2          if (Uart_Dust.Recv_Data_OverTimer == 0)   
+ 395   2          {
+ 396   3            Uart_Dust.Rxd_State = RXD_STAT_IDLE;  //接收超时.返回空闲状态 (接收复位)
+ 397   3            g_F_RX_Error = 1;
+ 398   3             
+ 399   3          }
+ 400   2        } 
+ 401   1      }
+ 402          //------------------------------------------------------------------------------//
+ 403          /*
+ 404           *@Function   : void Uart1_Tx_Enable_fun(uint8_t sData_TxLen)
+ 405           *@Description  : Uart1.启动使能.发送数据帧
+ 406           *@param in   : sData_TxLen.数据长度
+ 407           *@param    : none
+ 408           *@return   : none
+ 409           */
+ 410          //------------------------------------------------------------------------------//
+ 411          void Uart1_Tx_Enable_fun(uint8_t sData_TxLen)
+ 412          {
+ 413   1        Uart_Dust.Send_DataLen_Cnt = 1;       //发送指针指向第0位
+ 414   1        UART1_TX_IRFLAG_CLR;            //清.发送标识位
+ 415   1        Uart_Dust.Send_Data_Len = sData_TxLen;    //赋值.发送数据帧长度
+ 416   1        UART1_TX_DATABUF = Uart_Dust.Send_Data[0];  //第1位在启动发送时已装载到发送缓存器中
+ 417   1        UART1_TX_ISR_EN;              //使能UART1.TX中断
+ 418   1      }
+ 419          
+ 420          
+ 421          //==============================================================================//
+ 422          /*
+ 423           *@Function   : void Uart1_Tx_IR_Callback_fun(void)
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 8   
+
+ 424           *@Description  : UART1.发送函数 (中断调用)
+ 425           *@param in   : *Uart_Dust.Send_Data
+ 426           *@param    : none
+ 427           *@return   : none
+ 428           */
+ 429          //==============================================================================//
+ 430          void Uart1_Tx_IR_Callback_fun(void)
+ 431          {
+ 432   1        if (Uart_Dust.Send_DataLen_Cnt < Uart_Dust.Send_Data_Len)
+ 433   1        {
+ 434   2          UART1_TX_DATABUF = Uart_Dust.Send_Data[Uart_Dust.Send_DataLen_Cnt];
+ 435   2          Uart_Dust.Send_DataLen_Cnt ++;  //数组指针+1
+ 436   2          
+ 437   2          if (Uart_Dust.Send_DataLen_Cnt == Uart_Dust.Send_Data_Len)  //发送.结束
+ 438   2          {
+ 439   3            UART1_TX_ISR_DN;      // 关UART1.TX中断
+ 440   3            Uart_Dust.b_Tx_Use = 0;   // 占用发送通道,发送完成释放.
+ 441   3          }
+ 442   2        }
+ 443   1      }
+ 444          
+ 445          //==============================================================================//
+ 446          /*
+ 447           *@Function   :  Uart1_TX_Serve_mainloop(void)
+ 448           *@Description  : UART1.发送服务函数 
+ 449           *@param in   : none
+ 450           *@param    : none
+ 451           *@return   : none
+ 452           */
+ 453          //==============================================================================//
+ 454          
+ 455          void Uart1_TX_Serve_mainloop(void)
+ 456          {
+ 457   1      
+ 458   1        xdata uint16_t Check_Sum;
+ 459   1        
+ 460   1        LED1_Display_temp = g_LED1_Display;
+ 461   1        LED2_Display_temp = g_LED2_Display;
+ 462   1        LED3_Display_temp = g_LED3_Display;
+ 463   1        
+ 464   1        LED_Liangdu_temp = g_LED_Liangdu;
+ 465   1        LED22_5L_temp = g_LED22_5L;
+ 466   1        LED23_3L_temp = g_LED23_3L;
+ 467   1        LED24_1_5L_temp = g_LED24_1_5L;
+ 468   1        LED25_0_5L_temp = g_LED25_0_5L;
+ 469   1        LED26_RawWaterTDS_temp = g_LED26_RawWaterTDS;
+ 470   1        LED27_FilterRed_temp = g_LED27_FilterRed;
+ 471   1        LED28_FilterYellow_temp = g_LED28_FilterYellow;
+ 472   1        LED29_DrinkingWaterTDS_temp = g_LED29_DrinkingWaterTDS;
+ 473   1        LED30_FilterBlue_temp = g_LED30_FilterBlue;
+ 474   1        LED32_WaterYield_temp = g_LED32_WaterYield;
+ 475   1        LED33_WaterLife_temp = g_LED33_WaterLife;
+ 476   1        LED34_DrinkingWater_temp = g_LED34_DrinkingWater;
+ 477   1        LED35_OutWater_temp = g_LED35_OutWater;
+ 478   1        Buzzer_EN_temp = g_Buzzer_EN;
+ 479   1          
+ 480   1        if(g_F_TX1_EN)  
+ 481   1        {
+ 482   2          g_F_TX1_EN = 0;
+ 483   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER0] = C_LONGTOU_ORDER0_03;      //00,CODE1.帧头
+ 484   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER1] = C_LONGTOU_ORDER1_10;        
+ 485   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER2] = C_LONGTOU_ORDER2_9d;
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 9   
+
+ 486   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER3] = C_LONGTOU_ORDER3_08;              
+ 487   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER4] = C_LONGTOU_ORDER4_00;
+ 488   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER5] = C_LONGTOU_ORDER5_09;              
+ 489   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER6] = C_LONGTOU_ORDER6_12;  
+ 490   2           
+ 491   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER7_LED1] = LED1_Display_temp;   
+ 492   2             
+ 493   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER8_LED2] = LED2_Display_temp;   
+ 494   2                
+ 495   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER9_LED3] = LED3_Display_temp;   
+ 496   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER10_LED_Liangdu] = LED_Liangdu_temp;    
+ 497   2          
+ 498   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER11_LED22_5L] = LED22_5L_temp;    
+ 499   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER12_LED23_3L] = LED23_3L_temp;    
+ 500   2          
+ 501   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER13_LED24_1_5L] = LED24_1_5L_temp;    
+ 502   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER14_LED25_0_5L] = LED25_0_5L_temp;    
+ 503   2          
+ 504   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER15_LED26_RawWaterTDS] = LED26_RawWaterTDS_temp;    
+ 505   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER16_LED27_FilterRed] = LED27_FilterRed_temp;    
+ 506   2          
+ 507   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER17_LED28_FilterYellow] = LED28_FilterYellow_temp;    
+ 508   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER18_LED29_DrinkingWaterTDS] = LED29_DrinkingWaterTDS_temp;    
+ 509   2          
+ 510   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER19_LED30_FilterBlue] = LED30_FilterBlue_temp ;   
+ 511   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER20_LED32_WaterYield] = LED32_WaterYield_temp;    
+ 512   2          
+ 513   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER21_LED33_WaterLife] = LED33_WaterLife_temp;    
+ 514   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER22_LED34_DrinkingWater] = LED34_DrinkingWater_temp;    
+ 515   2          
+ 516   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER23_LED35_OutWater] = LED35_OutWater_temp;  
+ 517   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER24_LED36_Buzzer_EN] = Buzzer_EN_temp;
+ 518   2          
+ 519   2          Check_Sum =  factory_crc16 (Uart_Dust.Send_Data, sizeof(Uart_Dust.Send_Data)-2);//crc16校验
+ 520   2      
+ 521   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER25_CHECKSUM1] = (uint8_t)Check_Sum;    
+ 522   2          Uart_Dust.Send_Data[C_LONGTOU_ORDER26_CHECKSUM2] = (uint8_t)(Check_Sum >> 8); 
+ 523   2                                                                
+ 524   2          // 启动数据帧发送
+ 525   2          Uart1_Tx_Enable_fun(C_LONGTOU_ORDER27_DATALONG);        //uart1.启动发送
+ 526   2      
+ 527   2        }
+ 528   1      
+ 529   1      }
+ 530          
+ 531          //==============================================================================//
+ 532          /*
+ 533           *@Function   :  Faucet_Key_Serve()
+ 534           *@Description  : 按键处理服务函数 
+ 535           *@param in   : none
+ 536           *@param    : none
+ 537           *@return   : none
+ 538           */
+ 539          //==============================================================================//
+ 540          
+ 541          void Faucet_Key_Serve()
+ 542          {
+ 543   1        uint8_t  Key_temp = 0;
+ 544   1      //  uint16_t Temp = 0;
+ 545   1      //  if (!g_Pwer_FaucetBuz)
+ 546   1      //  {
+ 547   1      //    g_Pwer_FaucetBuz = 1;
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 10  
+
+ 548   1      //    faucet_BuzzConfig_fun(1,1,1);
+ 549   1      //  }
+ 550   1        if (s_Pwer_on_buz_cnt)
+ 551   1        {
+ 552   2          s_Pwer_on_buz_cnt--;
+ 553   2          if (s_Pwer_on_buz_cnt == 0)
+ 554   2          {
+ 555   3            faucet_BuzzConfig_fun(1,1,1);
+ 556   3          }
+ 557   2        }     
+ 558   1        if(g_KEY_VALUE_Old != g_KEY_VALUE)
+ 559   1        {
+ 560   2          g_KEY_VALUE_Old = g_KEY_VALUE;
+ 561   2          Key_temp = g_KEY_VALUE;
+ 562   2          if (g_F_Sleep)
+ 563   2          {
+ 564   3            Key_temp = KEY_VALUE_NC;
+ 565   3          }
+ 566   2          g_F_Sleep = 0;
+ 567   2          g_SleepTime = 0;
+ 568   2          faucet_BuzzConfig_fun(1,1,1);   
+ 569   2        } 
+ 570   1        if(!(g_Error_Flag & cf_Error_Work) && (!g_F_RX_Error))  //故障按键不可用
+ 571   1        { 
+ 572   2          if(g_F_PWOER_3S) //膜前冲洗按键都不能用
+ 573   2          {
+ 574   3      //      Temp = (g_FClrWarnTimer+g_Force_ClrTimer)/60;  // 冲洗分钟计算
+ 575   3      //      if ((g_FClrWarnTimer+g_Force_ClrTimer) % 60)
+ 576   3      //      {//
+ 577   3      //        Temp += 1;
+ 578   3      //      }     
+ 579   3           switch(Key_temp)
+ 580   3           {
+ 581   4             case WaterYield_KEY_VALUE1:   //出水量 
+ 582   4                if ((!g_TapClean_sw) && (!g_TapPur_sw))
+ 583   4                {//
+ 584   5                  if (s_WaterYield_KEY_pre != C_WaterYield_ALL)
+ 585   5                  {//
+ 586   6                    if (g_WaterYield_KEY_Cnt == C_WaterYield_ALL)
+ 587   6                    {
+ 588   7                      s_keylock_pw = 1;
+ 589   7                    }
+ 590   6                    else
+ 591   6                    {
+ 592   7                      s_keylock_pw = 0;
+ 593   7                    }
+ 594   6                  }
+ 595   5                  else
+ 596   5                  {
+ 597   6                    s_keylock_pw = 0;
+ 598   6                  }
+ 599   5                  /***/
+ 600   5                  if (s_keylock_pw)
+ 601   5                  {
+ 602   6                    g_WaterYield_KEY_Cnt = s_WaterYield_KEY_pre;
+ 603   6                  }
+ 604   5                  else
+ 605   5                  {
+ 606   6                    if(++g_WaterYield_KEY_Cnt >=5)
+ 607   6                    {
+ 608   7                        g_WaterYield_KEY_Cnt = 0;
+ 609   7                    }
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 11  
+
+ 610   6                  }
+ 611   5      //            faucet_BuzzConfig_fun(1,1,1);
+ 612   5                  s_WaterYield_KEY_pre =  g_WaterYield_KEY_Cnt;             
+ 613   5                }                         
+ 614   4              break;       
+ 615   4           
+ 616   4            case WaterLife_KEY_VALUE2:   //生活水
+ 617   4                if ((!g_TapClean_sw) && (!g_TapPur_sw))
+ 618   4                { 
+ 619   5      //            if (Temp <= 20)
+ 620   5      //            {//膜厚冲洗小于等于20min
+ 621   5                    g_LifeWater = 1;
+ 622   5      //              faucet_BuzzConfig_fun(1,1,1);             
+ 623   5      //            }             
+ 624   5                }           
+ 625   4             break;
+ 626   4            
+ 627   4            case DrinkingWater_KEY_VALUE4:  //出水流量到按键才有用
+ 628   4                if ((!g_TapClean_sw) && (!g_TapPur_sw))
+ 629   4                {
+ 630   5                 g_LifeWater = 2;     
+ 631   5      //           faucet_BuzzConfig_fun(1,1,1);
+ 632   5                }           
+ 633   4             break; 
+ 634   4            
+ 635   4            case OutWater_KEY_VALUE8:
+ 636   4             if(g_LifeWater)
+ 637   4             {
+ 638   5               g_F_OutWater = ~g_F_OutWater;  
+ 639   5               if(!g_F_OutWater)
+ 640   5               {
+ 641   6                 g_WaterYield_KEY_Cnt = 0;
+ 642   6               }         
+ 643   5             }
+ 644   4      //       faucet_BuzzConfig_fun(1,1,1);         
+ 645   4             break;     
+ 646   4             case KEY_VALUE_NC:
+ 647   4               
+ 648   4             break;        
+ 649   4           }
+ 650   3         }
+ 651   2       }
+ 652   1       else
+ 653   1        {//故障
+ 654   2          g_F_OutWater = 0;
+ 655   2        }
+ 656   1        /*取水量超了直接断水*/
+ 657   1        if (F_WorkOver_Stop)
+ 658   1        {//超量断水
+ 659   2          F_WorkOver_Stop = 0;
+ 660   2          g_F_OutWater = 0;   
+ 661   2        }
+ 662   1        /*取定量的水*/
+ 663   1        if((F_PurOut_CapOK) ||(F_ClenOut_CapOk)) //如果出水量达到熄灭
+ 664   1        {
+ 665   2          g_WaterYield_KEY_Cnt = 0;
+ 666   2          g_F_OutWater = 0; 
+ 667   2        }
+ 668   1      }
+ 669          
+ 670          
+ 671          
+C51 COMPILER V9.54   API_FAUCET_PROTOCOL                                                   08/01/2024 11:26:13 PAGE 12  
+
+ 672          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1094    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =    118       3
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      1      12
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      5    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

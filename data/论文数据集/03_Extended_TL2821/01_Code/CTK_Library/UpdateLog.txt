@@ -1,0 +1,26 @@
+BYD_MCU04_BF7612CMXX_V1.0.3
+更新日期：2020-10-26
+1)else//differ<=p_noise基线更新时，#if (RENOVATE_MODE == 1)时，增加“CTK_TK_Left_Count(addr);”；
+2)对应目录里增加XXX_API_Read_UID.c/h文件，增加芯片唯一识别码函数“CHIP_UDI_Read()”。
+3)更新V_LVDT_SET(x)注释，更新ADC26_VIN宏注释。
+更新日期：2020-07-06
+1)更新VTH注释；
+BYD_MCU04_BF7612CMXX_V1.0.2
+更新日期：2020-06-28
+1)修正“PWM1/2_Set函数”pwm1_switch == 1时，使能PWM。
+2)修正UN_NORMAL_CHECK 为1编译时，“Rawdata_Un_Normal函数rawdata异常判断Bug“。
+BYD_MCU04_BF7612CMXX_V1.0.1
+更新日期：2020-06-09
+1)简化UARTX_Send_Byte函数；
+2)增加IIC中断中IIC_R_SCL_EN异常判断；
+3)更新ADC_Init()函数,ADC_ADDR_SET从ADC_Index开始；
+更新日期：2020-05-28
+1)Default_Set_IO，增加IICCON &= ~0x01;//IIC工作关使能
+BYD_MCU04_BF7612CMXX_V1.0.0
+更新日期：2020-05-25
+1)初版。
+/****************************************************/
+说明：
+1、开发底层软件包，尽可能做到兼容性或适应性更好，实际应用项目中以实际开发测试验证为准。
+2、Keil编译器不会对堆栈大小作限制，堆栈分配在DATA或IDATA区向上增涨与程序中断与函数调用有关
+，所以程序一般建议预留至少50个字节，具体以实际项目应用测试验证为准。	

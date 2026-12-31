@@ -1,0 +1,96 @@
+C51 COMPILER V9.54   BF7615CMXX_XXXX_LVDT                                                  08/01/2024 11:26:19 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE BF7615CMXX_XXXX_LVDT
+OBJECT MODULE PLACED IN .\Objects\BF7615CMXX_XXXX_LVDT.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_LVDT.c OMF2 OPTIMIZE(8,SPEE
+                    -D) BROWSE INCDIR(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\
+                    -Peripherals\inc;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\BF7615CMXX_XXXX_LVDT.lst) TABS(2) OBJECT(.\
+                    -Objects\BF7615CMXX_XXXX_LVDT.obj)
+
+line level    source
+
+   1          #include "Config.h"
+   2          #if VolDet_EN
+   3            bit Low_Volotage_Flag = 0;
+   4            bit Low_Volotage_Flag_Confirm = 0;
+   5            bit Low_Volotage_Flag_First = 0;
+   6            uint xdata Low_Volotage_Flag_Count = 0;
+   7            uint xdata Low_Volotage_Flag_Confirm_count = 0;
+   8          #endif
+   9          
+  10           #if ((VolDet_EN == 1))
+  11            #pragma message "编译,LVDT功能"
+*** MESSAGE C286 IN LINE 11 OF ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_LVDT.c: 编译,LVDT功能
+  12            
+  13            /**
+  14            * @fn void LVDT_Init(void)
+  15            * @brief 降压升压检测初始化
+  16            * @param 无
+  17            * @retval 无
+  18            */
+  19            #if ((VolDet_EN == 1))
+  20            void LVDT_Init(void)
+  21            {
+  22   1          EA = 0;//关总中断；
+  23   1          LVDT_IP_SET;//设置降压升压检中断优级为高，根据实际应运设置优先级
+  24   1          LVDT_INT_FLAG_CLR;//清除低电压检测中断标志位
+  25   1          LVDT_INT_DOWN_FLAG_CLR;//清除电压下降中断标志位 
+  26   1          LVDT_INT_UP_FLAG_CLR;//清除电压上升中断标志位LVDT_ON;//开启低电压检测模块
+  27   1          LVDT_ON_OFF_SET(0);//0为开启LVDT检测模块,1为关闭LVDT检测模块
+  28   1          LVDT_VOL_SET(2);//设置低电压升检测点:(0-2.7V)-(1-3.0V)-(2-3.8V)-(3-4.2V)-(4-3.3V)-(5-3.6V)-(6-4.0V)-(7-4
+             -.4V)
+  29   1          LVDT_DELAY(3);//0:延时1;1:延时2;2:延时3,3:延时4，延时时间见规格书表格
+  30   1          LVDT_IE_SET;//使能降压升压检中断
+  31   1          EA = 1;//开总中断    
+  32   1        }
+  33            #endif
+  34            
+  35            /**
+  36            * @fn void LVDT_ISR() interrupt 16 
+  37            * @brief 降压升压检测中断，LVDT模块
+  38            * @param 无
+  39            * @retval 无
+  40            */
+  41            void LVDT_ISR() interrupt 16
+  42            { 
+  43   1          static uchar xdata addr_bak = 0;
+  44   1          PUSH_REG_ADDR_SFR();
+  45   1          LVDT_INT_FLAG_CLR;//清除降压升压中断标志位
+  46   1      
+  47   1          if(INT_POBO_STAT&0x01)
+  48   1          {
+  49   2            Low_Volotage_Flag = 1;
+  50   2            LVDT_INT_DOWN_FLAG_CLR;//清除电压下降中断标志位 
+C51 COMPILER V9.54   BF7615CMXX_XXXX_LVDT                                                  08/01/2024 11:26:19 PAGE 2   
+
+  51   2          }
+  52   1          if(INT_POBO_STAT&0x02)
+  53   1          {
+  54   2            LVDT_INT_UP_FLAG_CLR;//清除电压上升中断标志位 
+  55   2            Low_Volotage_Flag = 0;
+  56   2            Low_Volotage_Flag_Confirm = 0;
+  57   2            Low_Volotage_Flag_Count = 0;
+  58   2          }   
+  59   1          POP_REG_ADDR_SFR(); 
+  60   1        }
+  61               
+  62            #endif
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    104    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =      5    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      3    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

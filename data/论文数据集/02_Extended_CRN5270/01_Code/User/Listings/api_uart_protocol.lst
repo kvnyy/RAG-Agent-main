@@ -1,0 +1,571 @@
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE API_UART_PROTOCOL
+OBJECT MODULE PLACED IN .\Objects\api_uart_protocol.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\api_uart_protocol.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDI
+                    -R(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc
+                    -;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\api_uart_protocol.lst) TABS(2) OBJECT(.\Objects\api_uart_p
+                    -rotocol.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: mainbord_uart_protocol.c
+   4          Author: 
+   5          Version: V00
+   6          Description:与主板通讯协议层
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include--------------------------------------------------------------------*/
+  12           #include "MCU_Init.h"
+  13           #include "..\USER_HALL\inc\api_uart_protocol.h"
+  14           #include "..\USER_HALL\inc\api_adctds.h"
+  15           #include "..\USER_APP\inc\app_work_statues.h"
+  16           #include "..\USER_APP\inc\app_error_deal.h"
+  17           #include "..\USER_APP\inc\app_filter_deal.h"
+  18           #include "..\USER_APP\inc\app_key_deal.h"
+  19           #include "..\USER_APP\inc\app_buzz_deal.h"
+  20           #include "..\USER_APP\inc\app_data_keep.h"
+  21           #include "..\USER_APP\Inc\app_tds_cal.h"
+  22           #include "..\USER_HALL\inc\api_hlpress_sw.h"
+  23           #include "..\USER_APP\inc\app_factory_test.h"
+  24          /*define---------------------------------------------------------------------*/
+  25          /*时基*/
+  26          #define UARTSCAN_TIMEBASE_MS  (10)    //10MS时机
+  27          
+  28          /*uart 参数*/
+  29          #define C_TXDATA_LENMAX       (25)   //发送数据的最长帧长
+  30          #define C_DISPTXCMD_LEN       (9)    //发送命令的帧长
+  31          #define C_DISPTXDATA_LEN      (15)   //发送数据的帧长 
+  32          #define C_DISPRXCMD_LEN       (14)   //接收命令的帧长
+  33          #define c_FACTESTTXLEN        (13)   //发送厂测数据的帧长
+  34          
+  35          /**/
+  36          #define C_UARTBUILD           (0XC0) //连接指令
+  37          #define C_UARTWRITE           (0XC0) //逻辑主机写入指令
+  38          #define C_UARTGET             (0X20) //从机提取主机数据指令
+  39          
+  40          
+  41          /*从机地址*/
+  42          enum{
+  43            C_SLAVE1_ADDR = 0X01,             //从机地址1，显示板
+  44            C_SLAVE2_ADDR,                    //从机地址2，龙头板
+  45            C_EXTENT_ADDR,                    //从机地址3，扩展地址
+  46            C_SLAVE4_ADDR,                    //从机地址4，预留
+  47            C_SLAVE5_ADDR,                    //从机地址5，厂测板
+  48            C_SLAVE6_ADDR,                    //从机地址6，虚拟从机
+  49            C_HARDWARECHK_ADDR,               //硬件检测地址
+  50            C_TESTASSIST_ADDR,                //厂测辅助工装地址
+  51            c_WIFI_ADDR                       //WIFI接口地址
+  52          };
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 2   
+
+  53          /*命令字*/
+  54          enum{
+  55            c_UartCmd1_addr  = 0x01,          // 控制命令 0x01
+  56            c_UartCmd2_addr  = 0x02,          // 控制命令 0x02
+  57            c_UartCmd3_addr  = 0x03,          // 
+  58            c_UartCmd4_addr  = 0x04,          // 
+  59            c_UartCmd5_addr  = 0x05,          // 
+  60            c_UartCmd6_addr  = 0x06,          //
+  61            c_UartCmd7_addr  = 0x07,          //
+  62            c_UartCmd8_addr  = 0x08,          // 
+  63            c_UartCmd9_addr  = 0x09,          // 
+  64            c_UartCmd10_addr = 0x0A,          // 
+  65            c_UartCmd11_addr = 0x0B,          // 
+  66            c_UartCmd12_addr = 0x0C,          //
+  67            c_UartCmd13_addr = 0x0D,          //
+  68            c_UartCmd14_addr = 0x0E,          // 
+  69            c_UartCmd15_addr = 0x0F,          // 
+  70            c_UartCmd16_addr = 0x10,          //  
+  71          };
+  72          
+  73          code uint8_t C_RadioBuff_0x0E[8] = 
+  74          {// 写入Uart主机缓存→ 流量寿命设置值
+  75            0x11,0x22,
+  76            (C_F3TOTALLIFE_L%256),(C_F3TOTALLIFE_L/256),  
+  77            (C_F2TOTALLIFE_L%256),(C_F2TOTALLIFE_L/256),  
+  78            (C_F1TOTALLIFE_L%256),(C_F1TOTALLIFE_L/256),  
+  79          };
+  80          
+  81          code uint8_t  C_RadioBuff_0x0F[8]=
+  82          {// U写入Uart主机缓存→ 时间寿命设置值
+  83            0x33,0x44,
+  84            (C_F3TOTALLIFE_HOUR%256),(C_F3TOTALLIFE_HOUR/256),  
+  85            (C_F2TOTALLIFE_HOUR%256),(C_F2TOTALLIFE_HOUR/256),  
+  86            (C_F1TOTALLIFE_HOUR%256),(C_F1TOTALLIFE_HOUR/256),  
+  87          };
+  88          
+  89          code uint8_t  C_RadioBuff_0x10[8]=
+  90          {// 写入Uart主机缓存→ UV灯 + 机器功能选择位
+  91            C_SOFTWAREVERSION,0x66,
+  92            0x00,0x00,
+  93            0x00,0x00,
+  94            0x00,0x00,  
+  95          };
+  96          
+  97          /*判断连接失败的时间*/
+  98          #define c_UartRxLost_Timer    (2000/UARTSCAN_TIMEBASE_MS) //2S
+  99          
+ 100          /*Private Variable------------------------------*/
+ 101          //static xdata TimeDly_t s_UartScan_TimeDly;    //uart处理的时机
+ 102          
+ 103          static xdata uint16_t s_UartRxLost_Timer = 0; //判断通讯失联的时间
+ 104          /*通讯数组*/
+ 105          
+ 106          static xdata uint8_t DispUartTxBuffer[C_TXDATA_LENMAX];   // Disp发送数组
+ 107          static xdata uint8_t DispUartRxBuffer[C_TXDATA_LENMAX];   // Disp接收数组
+ 108          static xdata uint8_t DispRxBufferTemp[C_TXDATA_LENMAX];   // Disp接收数组 缓存 
+ 109          
+ 110          static xdata uint8_t s_DispTxTask_Intervaltime = 0;       //从机轮训的时间
+ 111          static xdata uint8_t s_DispUartTxBuffer_Len = 0;          // 串口发送的数据帧长
+ 112          static xdata uint8_t s_DispUartRxBuffer_Len = 0;          // 串口接收的数据帧长
+ 113          static xdata uint8_t s_DispTxDatalen_Count = 0;           //串口发送数据计数
+ 114          static xdata uint8_t s_DispRxDatalen_Count = 0;           //串口发送数据计数
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 3   
+
+ 115          
+ 116          static xdata uint8_t RX_datalen_temp = 0;                 //接收长度计数
+ 117          
+ 118          static xdata uint16_t s_TapTds_Temp = 0;           //TDS显示缓存，用于处于超过999的时候十位四舍五入显示
+ 119          /*test--------------------------------------*/
+ 120          static xdata uint8_t s_FacTest_TxDataAddr = 1;            // 厂测数据轮询地址
+ 121          /*globle variable---------------------------*/
+ 122          xdata uint8_t g_TestMode_Step = 0;     //厂测板的测试步骤
+ 123          xdata uint8_t g_FilterAcc_CMD = 0;     //加速指令
+ 124          xdata uint8_t g_TdsRef_Save = 0;       //TDS校准参数保存标志
+ 125          xdata uint8_t g_Tap_SW = 0;            //龙头的开关状态
+ 126          /*标志位*/
+ 127          bit f_DispRxSucc = 0;                                     //串口接收数据成功标志位
+ 128          bit f_uartlost_f = 0;                                     //通讯失败
+ 129          bit f_T_Acc_CMD = 0;                                      //时间加速
+ 130          bit f_F_Acc_CMD = 0;                                      //流量寿命加速
+ 131          /*Function Declare----------------------------*/
+ 132          void UartScan_Slave_fun(uint8_t Slave_addr);              //轮询从机函数
+ 133          void UartScan_Slavefactory_fun(void);                     //厂测板的地址,发送的字节数是13个字节
+ 134          void PutWordTo_DispTxBuff(uint16_t d_TxDataW3,uint16_t d_TxDataW2,uint16_t d_TxDataW1,uint16_t d_TxDataW0)
+             -;
+ 135          /*发送数据使能*/
+ 136          #define UartTx_Enable(de_TxLen,de_RxLen)   \
+ 137                  s_DispUartTxBuffer_Len = de_TxLen; \
+ 138                  s_DispUartRxBuffer_Len = de_RxLen; \ 
+ 139                  DISCOM_TX_IRFLAG_CLR;              \
+ 140                  DISCOM_TX_DATABUF = DispUartTxBuffer[0]; \
+ 141                  s_DispTxDatalen_Count = 1;         \
+ 142                  s_DispRxDatalen_Count = 0;         \
+ 143                  DISCOM_TX_ISR_EN;  //开发送中断 
+ 144            
+ 145          
+ 146          /*
+ 147          *@description:返回串口的接收数据
+ 148          *@param:rx_data
+ 149                  串口接收到的数据
+ 150          *@param:
+ 151          *@return:none
+ 152          };
+ 153          */
+ 154          void Rx_IR_Callback_fun(uint8_t rx_data)
+ 155          {
+ 156   1        if (s_DispRxDatalen_Count < s_DispUartRxBuffer_Len){
+ 157   2          DispRxBufferTemp[s_DispRxDatalen_Count++] = rx_data;
+ 158   2          if (s_DispRxDatalen_Count == s_DispUartRxBuffer_Len){
+ 159   3            f_DispRxSucc = 1;
+ 160   3          }
+ 161   2        }
+ 162   1      }
+ 163          
+ 164          
+ 165          /*
+ 166          *@description:发送中断调用的函数
+ 167          *@param:none
+ 168          *@param:
+ 169          *@return:none
+ 170          };
+ 171          */
+ 172          void Tx_IR_Callback_fun(void)
+ 173          {
+ 174   1        if (s_DispTxDatalen_Count < s_DispUartTxBuffer_Len){
+ 175   2          DISCOM_TX_DATABUF = DispUartTxBuffer[s_DispTxDatalen_Count++];
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 4   
+
+ 176   2          if (s_DispTxDatalen_Count == s_DispUartTxBuffer_Len){
+ 177   3            DISCOM_TX_ISR_DN;     //关发送中断
+ 178   3          }
+ 179   2        }
+ 180   1      }
+ 181          
+ 182          
+ 183          /*
+ 184          *@description:控制板链接从机的通讯 任务扫描
+ 185          *@            6ms进入1次，没60ms切换一个从机
+ 186          *@param:none
+ 187          *@param:
+ 188          *@return:none
+ 189          };
+ 190          */
+ 191          void Uart_Serve_mainloop(void)
+ 192          {
+ 193   1        xdata uint8_t d_checktempA,d_checktempB;
+ 194   1        xdata uint8_t d_GetDataCmd = 0;
+ 195   1        xdata uint16_t d_AD_temp = 0;
+ 196   1        xdata uint16_t d_tds_chk_temp = 0;
+ 197   1      //  if (TimeDly_ms(&s_UartScan_TimeDly,UARTSCAN_TIMEBASE_MS) == 1){
+ 198   1          /*判断通讯失败的时间计时*/
+ 199   1          s_UartRxLost_Timer++;
+ 200   1          if (s_UartRxLost_Timer >= c_UartRxLost_Timer){
+ 201   2            s_UartRxLost_Timer = c_UartRxLost_Timer;
+ 202   2            f_uartlost_f = 1;
+ 203   2          }
+ 204   1          else{
+ 205   2            f_uartlost_f = 0;
+ 206   2          }
+ 207   1          
+ 208   1      //    if(s_DispTxTask_Intervaltime == (8))
+ 209   1      //    {
+ 210   1      //      UartScan_Slave_fun(C_SLAVE2_ADDR);
+ 211   1      //    }
+ 212   1      //    else 
+ 213   1          if(s_DispTxTask_Intervaltime == (16)){
+ 214   2            /*扩展地址*/
+ 215   2            UartScan_Slavefactory_fun();
+ 216   2          }
+ 217   1          else if (s_DispTxTask_Intervaltime > (16)){
+ 218   2            s_DispTxTask_Intervaltime = 0;
+ 219   2          }
+ 220   1          s_DispTxTask_Intervaltime++;
+ 221   1        
+ 222   1          /*接收数据处理---------------------------*/
+ 223   1          if (f_DispRxSucc){
+ 224   2            /*搬运数据*/      
+ 225   2            for (RX_datalen_temp = 0;RX_datalen_temp < s_DispUartRxBuffer_Len;RX_datalen_temp++){
+ 226   3                DispUartRxBuffer[RX_datalen_temp] = DispRxBufferTemp[RX_datalen_temp];
+ 227   3            }
+ 228   2            RX_datalen_temp = 0;
+ 229   2            
+ 230   2            f_DispRxSucc = 0;     
+ 231   2            d_checktempA = DispUartRxBuffer[4] + DispUartRxBuffer[5] + DispUartRxBuffer[6]  + DispUartRxBuffer[7] \
+ 232   2            + DispUartRxBuffer[8] + DispUartRxBuffer[9] + DispUartRxBuffer[10] + DispUartRxBuffer[11];
+ 233   2            d_checktempB = 0xAA+0x55 + d_checktempA    + DispUartRxBuffer[2] + DispUartRxBuffer[3]; // 校验和 
+ 234   2            
+ 235   2            if((DispUartRxBuffer[0] == 0xAA) && (DispUartRxBuffer[1]  == 0x55)){
+ 236   3              if ((DispUartRxBuffer[12] == d_checktempA) && (DispUartRxBuffer[13] == d_checktempB)){
+ 237   4                if ((DispUartRxBuffer[3] & 0xe0) == C_UARTGET){
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 5   
+
+ 238   5                  /*去从机地址*/
+ 239   5                  DispUartRxBuffer[3] &= 0x1f;
+ 240   5                  
+ 241   5                  if (DispUartRxBuffer[3] == C_SLAVE5_ADDR){
+ 242   6                    /*厂测板地址*/
+ 243   6                    g_TdsRef_Save = DispUartRxBuffer[10];       // 保存TDS校准值
+ 244   6                    g_TestMode_Step = DispUartRxBuffer[4];
+ 245   6                    d_tds_chk_temp = DispUartRxBuffer[5];
+ 246   6                    d_tds_chk_temp <<= 8;
+ 247   6                    d_tds_chk_temp += DispUartRxBuffer[6];
+ 248   6                    Write_TDS_CheckValue(0,d_tds_chk_temp);             
+ 249   6                    if (g_TestMode_Step == C_FacTest_TDSIN){
+ 250   7                      if (DispUartRxBuffer[10] == c_TDSREF_Save){
+ 251   8                         g_TDSIn_Ref_EE = d_tds_chk_temp;                 
+ 252   8                      }             
+ 253   7                    }     
+ 254   6                    
+ 255   6                    d_tds_chk_temp = DispUartRxBuffer[7];
+ 256   6                    d_tds_chk_temp <<= 8;
+ 257   6                    d_tds_chk_temp += DispUartRxBuffer[8];
+ 258   6                    Write_TDS_CheckValue(1,d_tds_chk_temp); 
+ 259   6                    if (g_TestMode_Step == C_FacTest_TDSOUT){              
+ 260   7                      if (DispUartRxBuffer[10] == c_TDSREF_Save){
+ 261   8                         g_TDSOut_Ref_EE = d_tds_chk_temp;
+ 262   8                      }             
+ 263   7                    }                           
+ 264   6                    g_FilterAcc_CMD = DispUartRxBuffer[9];
+ 265   6                    if (g_keyACCcmd & C_Disp_AccT)
+ 266   6                    {//按键时间加速
+ 267   7                      g_FilterAcc_CMD |= C_Disp_AccT;
+ 268   7                    }
+ 269   6                    if (g_keyACCcmd & C_Disp_AccF)
+ 270   6                    {//按键流量加速
+ 271   7                      g_FilterAcc_CMD |= C_Disp_AccF;
+ 272   7                    }             
+ 273   6                    if((g_FilterAcc_CMD & C_Disp_AccT) == C_Disp_AccT){
+ 274   7                      if (!f_T_Acc_CMD){
+ 275   8                        g_F1.sec = 0;
+ 276   8                        g_F2.sec = 0;
+ 277   8      //                  g_F3.sec = 0;                 
+ 278   8                        f_T_Acc_CMD = 1;
+ 279   8                      }
+ 280   7                    } 
+ 281   6                    else{
+ 282   7                        f_T_Acc_CMD = 0;
+ 283   7                      }
+ 284   6                    
+ 285   6                    if((g_FilterAcc_CMD & C_Disp_AccF) == C_Disp_AccF){
+ 286   7                      if (!f_F_Acc_CMD){
+ 287   8                        g_F1.Liter = 0;
+ 288   8                        g_F2.Liter = 0;                   
+ 289   8                        f_F_Acc_CMD = 1;
+ 290   8                      }
+ 291   7                    } 
+ 292   6                    else{
+ 293   7                      f_F_Acc_CMD = 0;
+ 294   7                    }                             
+ 295   6                    /*判断厂测小板通讯成功*/
+ 296   6                    g_fac_uart_ok_f = 1;              
+ 297   6                  }
+ 298   5                  else
+ 299   5                  {
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 6   
+
+ 300   6                    if (DispUartRxBuffer[3] == C_SLAVE2_ADDR)
+ 301   6                    {
+ 302   7                      g_Tap_SW = DispUartRxBuffer[7];
+ 303   7                      s_UartRxLost_Timer = 0;
+ 304   7                    }
+ 305   6                    /*取命令字*/
+ 306   6                    d_GetDataCmd = DispUartRxBuffer[4]&0x7F;
+ 307   6                    /*帧长*/
+ 308   6                    DispUartTxBuffer[2] = C_DISPTXDATA_LEN;
+ 309   6                    DispUartTxBuffer[3] = DispUartRxBuffer[3]|C_UARTGET;
+ 310   6                    DispUartTxBuffer[4] = d_GetDataCmd;
+ 311   6                    if (d_GetDataCmd == c_UartCmd1_addr){
+ 312   7                      PutWordTo_DispTxBuff(g_F1.flow,g_F2.flow,0,0);
+ 313   7                    }
+ 314   6                    else if (d_GetDataCmd == c_UartCmd2_addr){
+ 315   7                      PutWordTo_DispTxBuff(g_F1.time_h,g_F2.time_h,0,0);
+ 316   7                    }
+ 317   6                    else if (d_GetDataCmd == c_UartCmd3_addr){
+ 318   7                      s_TapTds_Temp = g_TdsOut_Dis;
+ 319   7                      if (s_TapTds_Temp >= 999)
+ 320   7                      {//TDS十位采用四舍五入处理
+ 321   8                        s_TapTds_Temp += 50;
+ 322   8                        if (s_TapTds_Temp >= 9999)
+ 323   8                        {
+ 324   9                          s_TapTds_Temp = 9999;
+ 325   9                        }
+ 326   8                      }
+ 327   7                      PutWordTo_DispTxBuff(0,0,s_TapTds_Temp,TDSOUT_Param.Temperature);
+ 328   7                    }
+ 329   6                    else if (d_GetDataCmd == c_UartCmd5_addr){
+ 330   7                      d_AD_temp = Get_WaterLeak_12bitAD();
+ 331   7                      PutWordTo_DispTxBuff(0,d_AD_temp,0,0);  
+ 332   7                    }
+ 333   6                    else if (d_GetDataCmd == c_UartCmd7_addr){
+ 334   7                      PutWordTo_DispTxBuff(0,0,0,0);
+ 335   7                    }
+ 336   6                    else if (d_GetDataCmd == c_UartCmd13_addr){
+ 337   7                      DispUartTxBuffer[5] = (uint8_t)(g_F1.flow>>8);
+ 338   7                      DispUartTxBuffer[6] = (uint8_t)(g_F1.flow);
+ 339   7                      DispUartTxBuffer[7] = (uint8_t)(g_F2.flow>>8);
+ 340   7                      DispUartTxBuffer[8] = (uint8_t)(g_F2.flow);
+ 341   7                      DispUartTxBuffer[9] = 0x00;
+ 342   7                      DispUartTxBuffer[10] = 0x00;
+ 343   7      //                DispUartTxBuffer[9] = (uint8_t)(g_F3.flow>>8);
+ 344   7      //                DispUartTxBuffer[10] = (uint8_t)(g_F3.flow);
+ 345   7                      DispUartTxBuffer[11] = 0x00;
+ 346   7                      DispUartTxBuffer[12] = 0x00;
+ 347   7                    }               
+ 348   6                    else if (d_GetDataCmd == c_UartCmd14_addr){
+ 349   7                      DispUartTxBuffer[5] = C_RadioBuff_0x0E[7];
+ 350   7                      DispUartTxBuffer[6] = C_RadioBuff_0x0E[6];
+ 351   7                      DispUartTxBuffer[7] = C_RadioBuff_0x0E[5];
+ 352   7                      DispUartTxBuffer[8] = C_RadioBuff_0x0E[4];
+ 353   7                      DispUartTxBuffer[9] = C_RadioBuff_0x0E[3];
+ 354   7                      DispUartTxBuffer[10] = C_RadioBuff_0x0E[2];
+ 355   7                      DispUartTxBuffer[11] = C_RadioBuff_0x0E[1];
+ 356   7                      DispUartTxBuffer[12] = C_RadioBuff_0x0E[0];
+ 357   7                    }
+ 358   6                    else if (d_GetDataCmd == c_UartCmd15_addr){
+ 359   7                      DispUartTxBuffer[5] = C_RadioBuff_0x0F[7];
+ 360   7                      DispUartTxBuffer[6] = C_RadioBuff_0x0F[6];
+ 361   7                      DispUartTxBuffer[7] = C_RadioBuff_0x0F[5];
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 7   
+
+ 362   7                      DispUartTxBuffer[8] = C_RadioBuff_0x0F[4];
+ 363   7                      DispUartTxBuffer[9] = C_RadioBuff_0x0F[3];
+ 364   7                      DispUartTxBuffer[10] = C_RadioBuff_0x0F[2];
+ 365   7                      DispUartTxBuffer[11] = C_RadioBuff_0x0F[1];
+ 366   7                      DispUartTxBuffer[12] = C_RadioBuff_0x0F[0];
+ 367   7                    } 
+ 368   6                    else if(d_GetDataCmd == c_UartCmd16_addr)
+ 369   6                    {
+ 370   7                      DispUartTxBuffer[5] = C_RadioBuff_0x10[7];
+ 371   7                      DispUartTxBuffer[6] = C_RadioBuff_0x10[6];
+ 372   7                      DispUartTxBuffer[7] = C_RadioBuff_0x10[5];
+ 373   7                      DispUartTxBuffer[8] = C_RadioBuff_0x10[4];
+ 374   7                      DispUartTxBuffer[9] = C_RadioBuff_0x10[3];
+ 375   7                      DispUartTxBuffer[10] = C_RadioBuff_0x10[2];
+ 376   7                      DispUartTxBuffer[11] = C_RadioBuff_0x10[1];
+ 377   7                      DispUartTxBuffer[12] = C_RadioBuff_0x10[0];               
+ 378   7                    }               
+ 379   6                    DispUartTxBuffer[13] =  DispUartTxBuffer[5] + DispUartTxBuffer[6] + DispUartTxBuffer[7] + DispUart
+             -TxBuffer[8] + 
+ 380   6                              DispUartTxBuffer[9] + DispUartTxBuffer[10] + DispUartTxBuffer[11]+ DispUartTxBuffer[12];
+ 381   6                    DispUartTxBuffer[14] = 0xAA+0x55 + DispUartTxBuffer[2] + DispUartTxBuffer[3]+ DispUartTxBuffer[4] 
+             -+ DispUartTxBuffer[13];
+ 382   6                    UartTx_Enable(C_DISPTXDATA_LEN,C_DISPRXCMD_LEN);
+ 383   6                  }
+ 384   5                }
+ 385   4              }
+ 386   3            }
+ 387   2          }
+ 388   1      //  }
+ 389   1      }
+ 390          
+ 391          /*
+ 392          *@description:每60ms轮训一个从机地址
+ 393          *@param:none
+ 394          *@param:
+ 395          *@return:none
+ 396          };
+ 397          */
+ 398          void UartScan_Slave_fun(uint8_t Slave_addr)
+ 399          {
+ 400   1        DispUartTxBuffer[0] = 0xAA;
+ 401   1        DispUartTxBuffer[1] = 0x55;
+ 402   1        DispUartTxBuffer[2] = C_DISPTXCMD_LEN;         // 帧长  
+ 403   1        DispUartTxBuffer[3] = Slave_addr|C_UARTBUILD;  // 发送从机地址 + 建立连接命令 
+ 404   1        DispUartTxBuffer[4] = g_State_Work;            // 驱动板工作状态
+ 405   1        DispUartTxBuffer[5] = g_State_SW;              // 驱动板开关信号
+ 406   1        DispUartTxBuffer[6] = g_Error_Flag;            // 机器故障
+ 407   1        if (F_WaterOverTime){                          // 超时预警
+ 408   2          DispUartTxBuffer[6] |= cf_Error1;
+ 409   2        }
+ 410   1        DispUartTxBuffer[7] = DispUartTxBuffer[4] + DispUartTxBuffer[5] + DispUartTxBuffer[6];  // 有效数据的校验
+             -和
+ 411   1        DispUartTxBuffer[8] = 0xAA+0x55 + DispUartTxBuffer[2] + DispUartTxBuffer[3] + DispUartTxBuffer[7];   // 所
+             -有数据的校验和  
+ 412   1        UartTx_Enable(C_DISPTXCMD_LEN,C_DISPRXCMD_LEN);
+ 413   1      }
+ 414          
+ 415          /*
+ 416          *@description:每60ms轮训一个从机地址,厂测从机的地址,发送字节13个
+ 417          *@param:none
+ 418          *@param:
+ 419          *@return:none
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 8   
+
+ 420          };
+ 421          */
+ 422          void UartScan_Slavefactory_fun(void)
+ 423          {
+ 424   1        xdata uint16_t d_WaterAD_temp = 0;
+ 425   1        d_WaterAD_temp = Get_WaterLeak_12bitAD();
+ 426   1      //  xdata uint16_t tds_chk_temp;
+ 427   1        DispUartTxBuffer[0]  = 0xAA;
+ 428   1        DispUartTxBuffer[1]  = 0x55;
+ 429   1        DispUartTxBuffer[2]  = c_FACTESTTXLEN;                  // 帧长,这边的帧长不能改,要改的话要改厂测板
+ 430   1        DispUartTxBuffer[3]  = C_SLAVE5_ADDR|C_UARTBUILD;       // 发送从机地址
+ 431   1        DispUartTxBuffer[4] =  s_FacTest_TxDataAddr;
+ 432   1        if (s_FacTest_TxDataAddr == 1){
+ 433   2          DispUartTxBuffer[5] = 0;
+ 434   2          DispUartTxBuffer[6] = C_PRODUC_SPEC;  
+ 435   2          DispUartTxBuffer[7] = C_SOFTWAREVERSION;
+ 436   2          DispUartTxBuffer[8] = 0X00;
+ 437   2          DispUartTxBuffer[9] = 0X00; 
+ 438   2      //    DispUartTxBuffer[10] = 0x00;
+ 439   2      //    DispUartTxBuffer[11] = g_Autufactory_step;
+ 440   2          DispUartTxBuffer[10] = (uint8_t)(g_F1.flow>>8); //滤芯1流量高字节
+ 441   2          DispUartTxBuffer[11] = (uint8_t)(g_F1.flow);  //滤芯1流量低字节
+ 442   2          
+ 443   2          s_FacTest_TxDataAddr = 2;
+ 444   2        }
+ 445   1        else if(s_FacTest_TxDataAddr == 2){
+ 446   2      //    tds_chk_temp = Get_TDS_CheckValue(1);
+ 447   2          DispUartTxBuffer[5] = (uint8_t)(TDSIN_Param.TDS_Value>>8);
+ 448   2          DispUartTxBuffer[6] = (uint8_t)(TDSIN_Param.TDS_Value); 
+ 449   2          DispUartTxBuffer[7] = (uint8_t)(TDSOUT_Param.TDS_Value>>8);                  
+ 450   2          DispUartTxBuffer[8] = (uint8_t)(TDSOUT_Param.TDS_Value);                 
+ 451   2          DispUartTxBuffer[9] = (uint8_t)(g_TDSOut_Ref_EE>>8);                   
+ 452   2          DispUartTxBuffer[10] =(uint8_t)(g_TDSOut_Ref_EE);                             
+ 453   2          DispUartTxBuffer[11] = g_Error_Flag; 
+ 454   2      //    DispUartTxBuffer[11] = g_test_tds_chk;
+ 455   2          s_FacTest_TxDataAddr = 3;   
+ 456   2        }
+ 457   1        else if(s_FacTest_TxDataAddr == 3){
+ 458   2          DispUartTxBuffer[5] = 0x00;
+ 459   2          DispUartTxBuffer[6] = (uint8_t)(TDSOUT_Param.Temperature);
+ 460   2      //    DispUartTxBuffer[7] = (uint8_t)(g_WaterTime_pulse>>8);
+ 461   2      //    DispUartTxBuffer[8] = (uint8_t)(g_WaterTime_pulse);
+ 462   2          DispUartTxBuffer[7] = (uint8_t)(g_F1.time_h>>8); //滤芯1时间高字节
+ 463   2          DispUartTxBuffer[8] = (uint8_t)(g_F1.time_h); //滤芯1时间低字节
+ 464   2      //    DispUartTxBuffer[9] = (uint8_t)(g_SingClenWat_pulse >> 8);
+ 465   2      //    DispUartTxBuffer[10] = (uint8_t)(g_SingClenWat_pulse);
+ 466   2          DispUartTxBuffer[9] = (uint8_t)(g_F1.flow>>8); //滤芯1流量高字节
+ 467   2          DispUartTxBuffer[10] = (uint8_t)(g_F1.flow);  //滤芯1流量低字节
+ 468   2          DispUartTxBuffer[11] = 0x00;
+ 469   2          s_FacTest_TxDataAddr = 4;
+ 470   2        }
+ 471   1        else if(s_FacTest_TxDataAddr == 4){
+ 472   2          DispUartTxBuffer[5] = g_State_Work;
+ 473   2          DispUartTxBuffer[6] = g_Cmd_Work;
+ 474   2          DispUartTxBuffer[7] = 0x00;
+ 475   2          DispUartTxBuffer[8] = 0x00;
+ 476   2          DispUartTxBuffer[9] = 0x00;
+ 477   2          DispUartTxBuffer[10] = 0x00;
+ 478   2          DispUartTxBuffer[11] = 0x00;
+ 479   2          s_FacTest_TxDataAddr = 5; 
+ 480   2        }
+ 481   1        else if(s_FacTest_TxDataAddr == 5){
+C51 COMPILER V9.54   API_UART_PROTOCOL                                                     08/01/2024 11:26:11 PAGE 9   
+
+ 482   2      //    tds_chk_temp = Get_TDS_CheckValue(0);
+ 483   2          DispUartTxBuffer[5] = (uint8_t)(g_TDSIn_Ref_EE>>8);                   
+ 484   2          DispUartTxBuffer[6] =(uint8_t)(g_TDSIn_Ref_EE);  
+ 485   2          DispUartTxBuffer[7] =(uint8_t)(TDSOUT_Param.Temperature); 
+ 486   2          DispUartTxBuffer[8] =(uint8_t)(TDSOUT_Param.Temperature);
+ 487   2          DispUartTxBuffer[9] = 0x00;
+ 488   2          DispUartTxBuffer[10] = 0x00;
+ 489   2          DispUartTxBuffer[11] = 0;
+ 490   2          s_FacTest_TxDataAddr = 1;
+ 491   2        }
+ 492   1        DispUartTxBuffer[12] = DispUartTxBuffer[0] + DispUartTxBuffer[1] + DispUartTxBuffer[2]  + DispUartTxBuffe
+             -r[3] + \
+ 493   1                      DispUartTxBuffer[4] + DispUartTxBuffer[5] + DispUartTxBuffer[6]  + DispUartTxBuffer[7] + \
+ 494   1                      DispUartTxBuffer[8] + DispUartTxBuffer[9] + DispUartTxBuffer[10] + DispUartTxBuffer[11];   // 所有
+             -数据的校验和  
+ 495   1        UartTx_Enable(c_FACTESTTXLEN,C_DISPRXCMD_LEN);
+ 496   1      }
+ 497          
+ 498          /*
+ 499          *@description:装载16位的发送数据
+ 500          *@param:none
+ 501          *@param:
+ 502          *@return:none
+ 503          };
+ 504          */
+ 505          void  PutWordTo_DispTxBuff(uint16_t d_TxDataW3,uint16_t d_TxDataW2,uint16_t d_TxDataW1,uint16_t d_TxDataW0)
+ 506          {
+ 507   1          DispUartTxBuffer[5] =  (uint8_t)(d_TxDataW3 >> 8);  // 数据7 H
+ 508   1          DispUartTxBuffer[6] =  (uint8_t)(d_TxDataW3);     // 数据6
+ 509   1          DispUartTxBuffer[7] =  (uint8_t)(d_TxDataW2 >> 8);  // 数据5 H
+ 510   1          DispUartTxBuffer[8] =  (uint8_t)(d_TxDataW2);     // 数据4
+ 511   1          DispUartTxBuffer[9] =  (uint8_t)(d_TxDataW1 >> 8);      // 数据3
+ 512   1          DispUartTxBuffer[10] = (uint8_t)(d_TxDataW1);     // 数据2
+ 513   1          DispUartTxBuffer[11] = (uint8_t)(d_TxDataW0 >> 8);      // 数据1
+ 514   1          DispUartTxBuffer[12] = (uint8_t)(d_TxDataW0);     // 数据0
+ 515   1      }
+ 516          
+ 517          
+ 518          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1798    ----
+   CONSTANT SIZE    =     24    ----
+   XDATA SIZE       =     90       9
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----       8
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      4    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

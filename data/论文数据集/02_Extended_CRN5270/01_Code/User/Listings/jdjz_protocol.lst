@@ -1,0 +1,1912 @@
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE JDJZ_PROTOCOL
+OBJECT MODULE PLACED IN .\Objects\jdjz_protocol.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\USER_HALL\src\jdjz_protocol.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..
+                    -\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\
+                    -Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\jdjz_protocol.lst) TABS(2) OBJECT(.\Objects\jdjz_protocol.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2021
+   3          File name: wifi_protocol.c
+   4          Author: 
+   5          Version: V00
+   6          Description:wifi模块的协议层
+   7          
+   8          Others:
+   9          Log:20210104 初版
+  10          *************************************************/
+  11          /*include-------------------------------------------------*/
+  12          #include "..\USER_HALL\inc\jdjz_protocol.h"
+  13          #include "..\USER_APP\inc\app_error_deal.h"
+  14          #include "..\USER_APP\inc\app_work_statues.h"
+  15          #include "..\USER_APP\inc\app_filter_deal.h"
+  16          #include "..\USER_APP\Inc\app_tds_cal.h"
+  17          #include "..\USER_APP\inc\app_work_statues.h"
+  18          #include "..\USER_APP\inc\app_key_deal.h"
+  19          #include "..\USER_APP\inc\app_wifi_app.h"
+  20          #include "..\USER_APP\inc\app_factory_test.h"
+  21          #include "..\USER_HALL\inc\quen.h"
+  22          #include "..\USER_HALL\inc\api_pwmbuzz_drv.h"
+  23          #include "..\USER_HALL\inc\api_faucet_protocol.h"
+  24          #include "..\USER_APP\inc\app_ui_display.h"
+  25          #include "string.h"
+  26          /*define--------------------------------------------------*/
+  27          #define C_UARTRxRST_TIME    3 //接收数据复位时间
+  28          #define C_CHKWIFISTA_TIME   333 //5s查询一次wifi联网状态，15msd的时基
+  29          
+  30          /*协议格式*/
+  31          #define FRAME_SOP     0xC0   //头码
+  32          #define FRAME_EOP     0xD0   //尾码
+  33          
+  34          #define FRAMEDATA_C0  0XC0    //C0替换码
+  35          #define FRAMEDATA_DB  0XDB    //DB替换码
+  36          #define FRAMEDATA_D0  0XD0    //D0替换码
+  37          
+  38          #define FRAMFORMAT_LEN 4   //固定的帧格式长度，包括头尾帧和命令字+校验码   
+  39          
+  40          /*命令*/
+  41          #define CMD_HAVEWIFI       0X01    //wifi模组是否存在
+  42          #define CMD_WIFIRSTAR      0X02    //重启WiFi模组
+  43          #define CMD_WIFIRESET      0X03    //复位WiFi模组
+  44          #define CMD_WIFISETPK      0X04    //配置平台信息
+  45          #define CMD_WIFICNN_STA    0X11    //wifi模组网络状态下发
+  46          #define CMD_QUEWIFI_STA    0X12    //查询WiFi模组联网状态
+  47          #define CMD_WIFICFG        0X13    //配网指令
+  48          #define CMD_WIFICLOUD_STA  0X21    //下发云端状态
+  49          #define CMD_QUEWIFICLOUND  0X22    //查询wifi模组的服务器连接状态
+  50          #define CMD_QUEWIFIUNBIND  0X23    //解绑指令
+  51          #define CMD_QUEWIFIUTC     0X24    //查询UTC时间
+  52          #define CMD_PRODATA_UP     0X26    //上报属性数据
+  53          
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 2   
+
+  54          
+  55          /*配网类型*/
+  56          #define WIFICFG_TYPE_DEFAULT  0X00  //默认配网方式 
+  57          #define WIFICFG_TYPE_KEY      0X01   //一键配网方式
+  58          #define WIFICFG_TYPE_AP       0X02   //热点配网
+  59          #define WIFICFG_TYPE_BLU      0X03   //蓝牙配网
+  60          #define WIFICFG_TYPE_MESH     0X04   //MESH配网
+  61          #define WIFICFG_TYPE_STOP     0XFF   //停止配网
+  62          
+  63          /*数据类型,放在字节里面的高位，所以按一下设置*/
+  64          #define DTYPE_BYTE   0X00 //Byte或者BOOL类型
+  65          #define DTYPE_INT16  0X10 //Int16类型
+  66          #define DTYPE_UINT16  0X20 //UNInt16类型
+  67          #define DTYPE_INT32  0X30 //Int32类型
+  68          #define DTYPE_UINT32  0X40 //UNInt32类型
+  69          #define DTYPE_INT64  0X50 //Int64类型
+  70          #define DTYPE_UINT64  0X60 //UNInt64类型
+  71          #define DTYPE_FLOAT  0X70 //FLOAT类型
+  72          #define DTYPE_DFLOAT  0X80 //DOUBLE FLOAT类型
+  73          #define DTYPE_STRING  0X90 //STRING类型
+  74          #define DTYPE_BINARY  0XA0 //BINARY类型
+  75          
+  76          unsigned char xdata tempbuf[100] = {0};
+  77          #if (C_wifi_model==2401) //用于配置平台信息
+              code uint8_t s_platfrom_cid[] = " {\"cid\":\"102004\"}";
+              code uint8_t s_platfrom_brand[] = " {\"brand\":\"569\"}";
+              code uint8_t s_platfrom_softap_ssid[] = " {\"softap_ssid\":\"JDBLE\"}";
+              code uint8_t s_platfrom_uuid[] = " {\"uuid\":\"D7744A\"}";
+              code uint8_t s_platfrom_pub_key[] = " {\"pub_key\":\"03DD5D09E85E65EABA8583BD84F0B7C51906987BA35A781DD47D5
+             -13A30CFA94A02\"}";
+              code uint8_t s_platfrom_private_key[] = " {\"private_key\":\"AE7438307DF2FC7AD6E0C3CAD5306AA4A7E057099ADB0
+             -81DF3F167197EC4AB11\"}";  
+              #elif (C_wifi_model==2402) //用于配置平台信息
+              code uint8_t s_platfrom_cid[] = " {\"cid\":\"102004\"}";
+              code uint8_t s_platfrom_brand[] = " {\"brand\":\"569\"}";
+              code uint8_t s_platfrom_softap_ssid[] = " {\"softap_ssid\":\"JDBLE\"}";
+              code uint8_t s_platfrom_uuid[] = " {\"uuid\":\"DEE5E8\"}";
+              code uint8_t s_platfrom_pub_key[] = " {\"pub_key\":\"0324D9956220EF3236F938DFB19745AB8B1751165C6A9F184D25C
+             -959DE214A76D7\"}";
+              code uint8_t s_platfrom_private_key[] = " {\"private_key\":\"96558A4E8CC78A1FF409ABC83C12648D3A65E6414FE21
+             -0BD2BBD61ABC843F02D\"}";  
+              #elif (C_wifi_model==2403) //用于配置平台信息
+  92          code uint8_t s_platfrom_cid[] = " {\"cid\":\"102004\"}";
+  93          code uint8_t s_platfrom_brand[] = " {\"brand\":\"569\"}";
+  94          code uint8_t s_platfrom_softap_ssid[] = " {\"softap_ssid\":\"JDBLE\"}";
+  95          code uint8_t s_platfrom_uuid[] = " {\"uuid\":\"90F080\"}";
+  96          code uint8_t s_platfrom_pub_key[] = " {\"pub_key\":\"03410CF13D483CE6479CF317E5BCCFA700FD681E2B2EC999E936F
+             -007E38BDE8DA1\"}";
+  97          code uint8_t s_platfrom_private_key[] = " {\"private_key\":\"12BAC1581ED9C27150957F1B97E392A657199C2FA3399
+             -F126BFD06DFD8585567\"}";
+  98          #endif
+  99          code uint8_t CRC8_Table[256] = {
+ 100              0x00, 0x07, 0x0E, 0x09, 0x1C, 0x1B, 0x12, 0x15, 0x38, 0x3F,
+ 101              0x36, 0x31, 0x24, 0x23, 0x2A, 0x2D, 0x70, 0x77, 0x7E, 0x79,
+ 102              0x6C, 0x6B, 0x62, 0x65, 0x48, 0x4F, 0x46, 0x41, 0x54, 0x53,
+ 103              0x5A, 0x5D, 0xE0, 0xE7, 0xEE, 0xE9, 0xFC, 0xFB, 0xF2, 0xF5,
+ 104              0xD8, 0xDF, 0xD6, 0xD1, 0xC4, 0xC3, 0xCA, 0xCD, 0x90, 0x97,
+ 105              0x9E, 0x99, 0x8C, 0x8B, 0x82, 0x85, 0xA8, 0xAF, 0xA6, 0xA1,
+ 106              0xB4, 0xB3, 0xBA, 0xBD, 0xC7, 0xC0, 0xC9, 0xCE, 0xDB, 0xDC,
+ 107              0xD5, 0xD2, 0xFF, 0xF8, 0xF1, 0xF6, 0xE3, 0xE4, 0xED, 0xEA,
+ 108              0xB7, 0xB0, 0xB9, 0xBE, 0xAB, 0xAC, 0xA5, 0xA2, 0x8F, 0x88,
+ 109              0x81, 0x86, 0x93, 0x94, 0x9D, 0x9A, 0x27, 0x20, 0x29, 0x2E,
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 3   
+
+ 110              0x3B, 0x3C, 0x35, 0x32, 0x1F, 0x18, 0x11, 0x16, 0x03, 0x04,
+ 111              0x0D, 0x0A, 0x57, 0x50, 0x59, 0x5E, 0x4B, 0x4C, 0x45, 0x42,
+ 112              0x6F, 0x68, 0x61, 0x66, 0x73, 0x74, 0x7D, 0x7A, 0x89, 0x8E,
+ 113              0x87, 0x80, 0x95, 0x92, 0x9B, 0x9C, 0xB1, 0xB6, 0xBF, 0xB8,
+ 114              0xAD, 0xAA, 0xA3, 0xA4, 0xF9, 0xFE, 0xF7, 0xF0, 0xE5, 0xE2,
+ 115              0xEB, 0xEC, 0xC1, 0xC6, 0xCF, 0xC8, 0xDD, 0xDA, 0xD3, 0xD4,
+ 116              0x69, 0x6E, 0x67, 0x60, 0x75, 0x72, 0x7B, 0x7C, 0x51, 0x56,
+ 117              0x5F, 0x58, 0x4D, 0x4A, 0x43, 0x44, 0x19, 0x1E, 0x17, 0x10,
+ 118              0x05, 0x02, 0x0B, 0x0C, 0x21, 0x26, 0x2F, 0x28, 0x3D, 0x3A,
+ 119              0x33, 0x34, 0x4E, 0x49, 0x40, 0x47, 0x52, 0x55, 0x5C, 0x5B,
+ 120              0x76, 0x71, 0x78, 0x7F, 0x6A, 0x6D, 0x64, 0x63, 0x3E, 0x39,
+ 121              0x30, 0x37, 0x22, 0x25, 0x2C, 0x2B, 0x06, 0x01, 0x08, 0x0F,
+ 122              0x1A, 0x1D, 0x14, 0x13, 0xAE, 0xA9, 0xA0, 0xA7, 0xB2, 0xB5,
+ 123              0xBC, 0xBB, 0x96, 0x91, 0x98, 0x9F, 0x8A, 0x8D, 0x84, 0x83,
+ 124              0xDE, 0xD9, 0xD0, 0xD7, 0xC2, 0xC5, 0xCC, 0xCB, 0xE6, 0xE1,
+ 125              0xE8, 0xEF, 0xFA, 0xFD, 0xF4, 0xF3};
+ 126          
+ 127          /*globle variable------------------------------------------*/
+ 128          
+ 129          xdata Wifi_CmdL_T g_McuTxCmd_L = {0x00};   //MCU发送的指令
+ 130          xdata Wifi_CmdM_T g_McuTxCmd_M = {0x00};   //MCU发送的指令
+ 131          xdata Wifi_CmdH_T g_McuTxCmd_H = {0x00};   //MCU发送的指令
+ 132          xdata WIFI_Flag_T g_WifiFlag =   {0x00};     //wifi协议使用到的标志位
+ 133          xdata HAND_Flag_T g_WIFIAPI_f = {0x00};   //手动操作使用到的标志位
+ 134          xdata uint8_t g_Wifi_CNNSta = WIFI_DIS_OFF; //WIFICNN_FAIL; //wifi联网状态
+ 135          xdata uint8_t g_wificfg_step = 0;   //wiif配网步骤
+ 136          //xdata uint16_t g_wifiCnn_time = C_WIFICONN_TIME;  //wifi联网时间
+ 137          xdata uint8_t g_Wifi_ssid;          //wifi的SSID数值
+ 138          xdata uint8_t g_Wifi_sta;           //wifi的SSID数值
+ 139          xdata uint8_t g_Wifi_cloud_sta;     //wifi的SSID数值
+ 140          
+ 141          xdata CALENDAR_T g_Calendar_now = {0x01,0x07,0xd0,0x08,0x04,0x0b,0x20,0x02}; //从wifi中读取的日历时间
+ 142          /*private variable----------------------------------------*/
+ 143          static xdata uint16_t s_Rx2Order;                 //接收字节计数
+ 144          static xdata uint16_t s_Tx2Order;                 //发送字节计数 
+ 145          static xdata uint16_t s_Rx2data_len = 0;          //接收的数据长度
+ 146          
+ 147          xdata uint8_t s_u8Rx2Buf[100];     //转码后接收缓存
+ 148          xdata uint8_t RX_ISR_BUF[L_RX_LENGTH];//接收缓存数组
+ 149          xdata uint8_t s_u8FIRMRx2Buf[50]; //转码前接收缓存
+ 150          
+ 151          xdata uint8_t s_u8Tx2Buf[L_TX_LENGTH];    //转码后发送缓存
+ 152          xdata uint8_t s_u8FIRMTx2Buf[L_FIRMTX_LEN]; //转码前发送缓存发送缓存
+ 153          
+ 154          static xdata uint8_t s_ReceiveTimeMS = 0;    //接收复位时间
+ 155          
+ 156          static xdata uint16_t s_RX_Length = 7;    //当前接收帧的长度
+ 157          static xdata uint16_t s_TX_Length = 0;    //当前发送帧的长度
+ 158          
+ 159          static xdata uint16_t s_TxFirmLen = 0;    //固定帧长度，包括发送
+ 160          static xdata uint16_t s_RxFirmLen = 0;    //固定接收帧长
+ 161          
+ 162          static xdata uint8_t s_McuTxCmd_buf = C_TXPERIODUP;   //MCU发送的指令缓存
+ 163          static xdata uint8_t s_McuTxCmd_pre = C_TXPERIODUP; //MCU之前发送的指令缓存
+ 164          static xdata uint8_t  s_ResendT_cnt = 0;   //重发计时
+ 165          static xdata uint16_t  s_TxQueryCycle_cnt = 0; //查询数据发送周期
+ 166          static xdata uint16_t  s_TxQueryCycle_cnt1 = 0; //查询数据发送周期
+ 167          static xdata uint8_t  s_TxIntev_cnt = 0; //接收数据之后间隔多久重新发送 
+ 168          static xdata uint8_t  s_Resend_numbers = 0;//重发次数
+ 169          
+ 170          static xdata uint8_t s_MCURx_Cmd = 0;  //接收到的wifi指令
+ 171          static xdata uint16_t s_MCURx_DataLen = 0; //接收到的总的端点数据长度
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 4   
+
+ 172          static xdata uint8_t s_DataTypeLen = 0; //接收到单字节或双字节的端点数据
+ 173          static xdata uint16_t s_DataIndex = 0; //端点数据索引，第几个端点数据
+ 174          
+ 175          static xdata uint8_t s_crc8_cksum = 0; //CRC8校验码计算
+ 176          
+ 177          static xdata uint8_t s_wifibuf1,s_wifibuf2; //wifi协议计算的中间变量
+ 178          static xdata uint16_t s_wifibuf5,s_wifibuf6,s_wifibuf7;//wifi协议计算的中间变量
+ 179          static xdata uint32_t s_wifilong_buf; //长整形中间变量
+ 180          
+ 181          static xdata CS_TwoByte_Type Int_UartBuff1 = {0x0000};//中间计算变量
+ 182          
+ 183          static xdata DATA_FORMAT_ONE Dchar_UartBuf = {0x00,0x00,0x00};
+ 184          static xdata DATA_FORMAT_DWBYTE Duint_UartBuf = {0x00,0x00,0x0000};
+ 185          
+ 186          static xdata uint16_t Wifi_Disconnect_cnt = 0; //wifi多久没有没有连接判断为连接失败
+ 187          
+ 188          static xdata uint16_t s_QureTime_cnt = 0;    //循环30S读取wifi模组模糊时间 
+ 189          static xdata uint16_t s_QueryWifiSta_cnt = 0; //查询wifi状态时间计时
+ 190          xdata int head = 0;
+ 191          xdata int tail = 0;
+ 192          xdata unsigned int headre[10] = {0}; //起始位置记录
+ 193          xdata unsigned int tailre[10] = {0}; //结束位置记录
+ 194          xdata unsigned char recount = 0;  //计入的位置的计数
+ 195          xdata unsigned char cxcount = 0;  //已处理的位置的计数
+ 196          xdata unsigned int RX_ISR_LEN = 0; //判断有效接收数据的长度
+ 197          /*private bit---------------------------------------------*/
+ 198          bit f_Receive2_suc = 0; //接收到一个完整帧的旗标
+ 199          bit f_WifiRxing = 0;    //接收数据进行中
+ 200          //bit s_f_switchcode_en = 0;//转码使能条件
+ 201          /*function------------------------------------------------*/
+ 202          void QueryWifi_StaFun(void); //发送查询wifi连接状态
+ 203          void QueryWifi_CloundFun(void);//是否连上云端
+ 204          void QueryWifi_existfun(void); //查询WiFi模组是否存在
+ 205          void SetWifiCfg_Fun(void);  //设置wifi模组进入配网模式
+ 206          void RestartWifi_Fun(void); //重启wifi模组
+ 207          void ResetWifi_Fun1(void); //重新设置Wifi模组
+ 208          void ResetWifi_Fun2(void); //重新设置Wifi模组
+ 209          void QueryWifi_TimeFun(void);//查询wifi模糊时间
+ 210          void UpOneByteData_Fun(void);//上传单字节数据
+ 211          void UpDWordByteData_Fun(void);//上传四字节数据
+ 212          void UpAlldata_Fun(void);//传所有的数据
+ 213          void TxSwitchCode_DealFun(void); //换码处理函数
+ 214          void RxDecode_DealFun(void); //接收数据的转码处理
+ 215          void Uart2_Send_EnFun(void); //串口2发送数据使能
+ 216          void SetWifiCID(void);    //设置平台CID信息
+ 217          void SetWifiBRAND(void);    //设置平台BRAND信息
+ 218          void SetWifiSOFTAP_SSID(void);    //设置平台SSID信息
+ 219          void SetWifiUUID(void);    //设置平台UUID信息
+ 220          void SetWifiPUB_KEY(void);    //设置平台PUBKEY信息
+ 221          void SetWifiPRIVATE_KEY(void);    //设置平台PRIVATE信息
+ 222          uint8_t wifi_crc8(uint8_t *p,uint8_t counter); //CRC8校验
+ 223          static xdata uint8_t s_set_platfrom = 0;    //发送平台信息步棸
+ 224          /**
+ 225          *@ Description:发送平台配置信息
+ 226          * @param req - none
+ 227          * @param ind - none
+ 228          * @return none 15ms时基
+ 229          */
+ 230          void WIFI_Send_Platfrom(void)
+ 231          {
+ 232   1        if(s_set_platfrom==0)
+ 233   1        {
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 5   
+
+ 234   2          g_McuTxCmd_L.bits.b_Cmd_ack = 1;
+ 235   2        }
+ 236   1        else if(s_set_platfrom==1)
+ 237   1        {
+ 238   2          g_McuTxCmd_H.bits.b_WifiCid_set= 1;
+ 239   2        }
+ 240   1        else if(s_set_platfrom==2)
+ 241   1        {
+ 242   2          g_McuTxCmd_H.bits.b_WifiBrand_set= 1;
+ 243   2        }
+ 244   1        else if(s_set_platfrom==3)
+ 245   1        {
+ 246   2          g_McuTxCmd_H.bits.b_WifiSoftap_ssid_set = 1;
+ 247   2        }
+ 248   1        else if(s_set_platfrom==4)
+ 249   1        {
+ 250   2          g_McuTxCmd_H.bits.b_WifiUuid_set = 1;
+ 251   2        }
+ 252   1        else if(s_set_platfrom==5)
+ 253   1        {
+ 254   2          g_McuTxCmd_H.bits.b_WifiPub_key_set = 1;
+ 255   2        }
+ 256   1        else if(s_set_platfrom==6)
+ 257   1        {
+ 258   2          g_McuTxCmd_H.bits.b_WifiPrivate_key_set = 1;
+ 259   2        }
+ 260   1        else if(s_set_platfrom==7)
+ 261   1        {
+ 262   2          g_McuTxCmd_L.bits.b_WifiStat_q = 1;
+ 263   2        }
+ 264   1      }
+ 265          /**
+ 266          *@ Description:发送参数配置
+ 267          * @param req - none
+ 268          * @param ind - none
+ 269          * @return none 15ms时基
+ 270          */
+ 271          void WIFI_Send_handle(void)
+ 272          { 
+ 273   1        if(s_McuTxCmd_buf == C_TXPERIODUP)
+ 274   1        {
+ 275   2          WIFI_Send_Platfrom();
+ 276   2        }
+ 277   1        if (s_McuTxCmd_buf == C_TXPERIODUP)
+ 278   1        {//发送指令并完成接收之后才能轮询发送数据
+ 279   2            if (g_McuTxCmd_L.bytes)
+ 280   2            {
+ 281   3              if (g_McuTxCmd_L.bits.b_Cmd_ack)
+ 282   3              {
+ 283   4                g_McuTxCmd_L.bits.b_Cmd_ack = 0;
+ 284   4                s_McuTxCmd_buf = C_TXASKCMD;
+ 285   4              }
+ 286   3              else if (g_McuTxCmd_L.bits.b_WifiStat_q)
+ 287   3              {
+ 288   4                g_McuTxCmd_L.bits.b_WifiStat_q = 0;
+ 289   4                s_McuTxCmd_buf = C_TXQUERYWIFISTA;
+ 290   4              }
+ 291   3              else if (g_McuTxCmd_L.bits.b_WifiPK_q)
+ 292   3              {
+ 293   4                g_McuTxCmd_L.bits.b_WifiPK_q = 0;
+ 294   4                s_McuTxCmd_buf = C_TXSETPKID;
+ 295   4              }
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 6   
+
+ 296   3              else if (g_McuTxCmd_L.bits.b_WifiTest_s)
+ 297   3              {
+ 298   4                g_McuTxCmd_L.bits.b_WifiTest_s = 0;
+ 299   4                s_McuTxCmd_buf = C_TXWIFITEST;
+ 300   4              }
+ 301   3              else if (g_McuTxCmd_L.bits.b_WifiCfg_s)
+ 302   3              {
+ 303   4                g_McuTxCmd_L.bits.b_WifiCfg_s = 0;
+ 304   4                s_McuTxCmd_buf = C_TXSETWIFICFG;
+ 305   4              }
+ 306   3              else if (g_McuTxCmd_L.bits.b_WifiRestar_s)
+ 307   3              {
+ 308   4                g_McuTxCmd_L.bits.b_WifiRestar_s = 0;
+ 309   4                s_McuTxCmd_buf = C_TXRESTARWIFI;
+ 310   4              }
+ 311   3              else if (g_McuTxCmd_L.bits.b_WifiReset_s)
+ 312   3              {
+ 313   4                g_McuTxCmd_L.bits.b_WifiReset_s = 0;
+ 314   4                s_McuTxCmd_buf = C_TXRESETWIFI;
+ 315   4              }
+ 316   3              else if(g_McuTxCmd_L.bits.b_WifiChkTime_q)
+ 317   3              {
+ 318   4                g_McuTxCmd_L.bits.b_WifiChkTime_q = 0;
+ 319   4                s_McuTxCmd_buf = C_TXCHKWIFIT;
+ 320   4              }
+ 321   3            }
+ 322   2            else if (g_McuTxCmd_M.bytes)
+ 323   2            {
+ 324   3              if (g_McuTxCmd_M.bits.b_AllData_up)
+ 325   3              {
+ 326   4                 if (g_Wifi_CNNSta >= WIFI_DIS_OKCN && s_set_platfrom>=7)
+ 327   4                 {
+ 328   5                   g_McuTxCmd_M.bits.b_AllData_up = 0;
+ 329   5                   s_McuTxCmd_buf = C_TXUPALDATA;
+ 330   5                 }
+ 331   4              }
+ 332   3              else if (g_McuTxCmd_M.bits.b_TDSOUT_up)
+ 333   3              {
+ 334   4                g_McuTxCmd_M.bits.b_TDSOUT_up = 0;
+ 335   4                s_McuTxCmd_buf = C_TXUPTDSOUT;
+ 336   4              }
+ 337   3              else if (g_McuTxCmd_M.bits.b_ERROR_up)
+ 338   3              {
+ 339   4                g_McuTxCmd_M.bits.b_ERROR_up = 0;
+ 340   4                s_McuTxCmd_buf = C_TXUPERROR;
+ 341   4              } 
+ 342   3              else if (g_McuTxCmd_M.bits.b_CurSta_up)
+ 343   3              {
+ 344   4                g_McuTxCmd_M.bits.b_CurSta_up = 0;
+ 345   4                s_McuTxCmd_buf = C_TXUPCURSTA;
+ 346   4              } 
+ 347   3              else if (g_McuTxCmd_M.bits.b_CFLife_up)
+ 348   3              {
+ 349   4                g_McuTxCmd_M.bits.b_CFLife_up = 0;
+ 350   4                s_McuTxCmd_buf = C_TXUPCFLIFE;
+ 351   4              }
+ 352   3              else if (g_McuTxCmd_M.bits.b_ROLife_up)
+ 353   3              {
+ 354   4                g_McuTxCmd_M.bits.b_ROLife_up = 0;
+ 355   4                s_McuTxCmd_buf = C_TXUPROLIFE;
+ 356   4              } 
+ 357   3              else if (g_McuTxCmd_M.bits.b_RinseSatate_up)
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 7   
+
+ 358   3              {
+ 359   4                g_McuTxCmd_M.bits.b_RinseSatate_up = 0;
+ 360   4                s_McuTxCmd_buf = C_TXUPRINSE;
+ 361   4              } 
+ 362   3              else if (g_McuTxCmd_M.bits.b_RORemind_up)
+ 363   3              {
+ 364   4                g_McuTxCmd_M.bits.b_RORemind_up = 0;
+ 365   4                s_McuTxCmd_buf = C_TXUPROREMAIN;
+ 366   4              }         
+ 367   3            }
+ 368   2            else if (g_McuTxCmd_H.bytes)
+ 369   2            {
+ 370   3              if (g_McuTxCmd_H.bits.b_CFRemind_up)
+ 371   3              {
+ 372   4                g_McuTxCmd_H.bits.b_CFRemind_up = 0;
+ 373   4                s_McuTxCmd_buf = C_TXUPCFREMAIN;
+ 374   4              } 
+ 375   3              else if(g_McuTxCmd_H.bits.b_WifiCid_set)
+ 376   3              {
+ 377   4                g_McuTxCmd_H.bits.b_WifiCid_set = 0;
+ 378   4                s_McuTxCmd_buf = C_TXSETCID;
+ 379   4              }
+ 380   3              else if(g_McuTxCmd_H.bits.b_WifiBrand_set)
+ 381   3              {
+ 382   4                g_McuTxCmd_H.bits.b_WifiBrand_set = 0;
+ 383   4                s_McuTxCmd_buf = C_TXSETBRAND;
+ 384   4              }
+ 385   3              else if(g_McuTxCmd_H.bits.b_WifiSoftap_ssid_set)
+ 386   3              {
+ 387   4                g_McuTxCmd_H.bits.b_WifiSoftap_ssid_set = 0;
+ 388   4                s_McuTxCmd_buf = C_TXSETSSID;
+ 389   4              }
+ 390   3              else if(g_McuTxCmd_H.bits.b_WifiUuid_set)
+ 391   3              {
+ 392   4                g_McuTxCmd_H.bits.b_WifiUuid_set = 0;
+ 393   4                s_McuTxCmd_buf = C_TXSETUUID;
+ 394   4              }
+ 395   3              else if(g_McuTxCmd_H.bits.b_WifiPub_key_set)
+ 396   3              {
+ 397   4                g_McuTxCmd_H.bits.b_WifiPub_key_set = 0;
+ 398   4                s_McuTxCmd_buf = C_TXSETPUBKEY;
+ 399   4              }
+ 400   3              else if(g_McuTxCmd_H.bits.b_WifiPrivate_key_set)
+ 401   3              {
+ 402   4                g_McuTxCmd_H.bits.b_WifiPrivate_key_set = 0;
+ 403   4                s_McuTxCmd_buf = C_TXSETPRIVATEKEY;
+ 404   4              }
+ 405   3              else if(g_McuTxCmd_H.bits.b_SETconfig)
+ 406   3              {
+ 407   4                g_McuTxCmd_H.bits.b_SETconfig = 0;
+ 408   4                s_McuTxCmd_buf = C_TXSETCONFIG;
+ 409   4              }         
+ 410   3            }
+ 411   2            s_Resend_numbers = 0;
+ 412   2            s_ResendT_cnt = 0;
+ 413   2        }
+ 414   1        
+ 415   1        /*周期性发送数据*/
+ 416   1        if (g_WifiFlag.bits.b_WifiCfg_lock == 0)
+ 417   1        {//没有在执行配网流程
+ 418   2          /*每5S发送查询一次wifi是否在线，如果不在线，3小时之后*/
+ 419   2          /*发送重启指令*/
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 8   
+
+ 420   2      //    s_QueryWifiSta_cnt++;
+ 421   2      //    if (s_QueryWifiSta_cnt >= C_CHKWIFISTA_TIME)
+ 422   2      //    {//
+ 423   2      //      s_QueryWifiSta_cnt = 0;
+ 424   2      //      g_WifiFlag.bits.b_WifiCfg_lock = 1;
+ 425   2      //    }
+ 426   2           s_TxQueryCycle_cnt1++;
+ 427   2           if (g_Wifi_CNNSta >= WIFI_DIS_OKCN)
+ 428   2           {      
+ 429   3              /*循环30S发送查询wifi模糊时间*/
+ 430   3              s_QureTime_cnt++;
+ 431   3              if (s_QureTime_cnt >= C_QUERYTIME_PERIOD)
+ 432   3              {//发送查询wifi模糊时间
+ 433   4                s_QureTime_cnt = 0;
+ 434   4                g_McuTxCmd_L.bits.b_WifiChkTime_q = 1;
+ 435   4              }       
+ 436   3              /*循环发送全部数据*/
+ 437   3              s_TxQueryCycle_cnt++;
+ 438   3              if (s_TxQueryCycle_cnt ==  1)
+ 439   3              {//发送所有数据
+ 440   4                g_McuTxCmd_M.bits.b_AllData_up = 1;       
+ 441   4              }
+ 442   3              if (s_TxQueryCycle_cnt >= C_TXQUERY_CYCLE)
+ 443   3              {//1秒发送一次
+ 444   4                s_TxQueryCycle_cnt = 0;
+ 445   4              }   
+ 446   3              s_McuTxCmd_pre = C_TXPERIODUP;    
+ 447   3          }
+ 448   2          if(s_TxQueryCycle_cnt1==50)
+ 449   2          {
+ 450   3            g_McuTxCmd_L.bits.b_WifiPK_q = 1;
+ 451   3            s_McuTxCmd_pre = C_TXPERIODUP;  
+ 452   3          }
+ 453   2          if(s_TxQueryCycle_cnt1>100)
+ 454   2          {
+ 455   3            s_TxQueryCycle_cnt1 = 0;
+ 456   3            g_McuTxCmd_L.bits.b_Cmd_ack = 1;
+ 457   3            s_McuTxCmd_pre = C_TXPERIODUP;  
+ 458   3          }  
+ 459   2        }
+ 460   1        else
+ 461   1        {//执行配网动作
+ 462   2          s_TxQueryCycle_cnt = 0;
+ 463   2        }
+ 464   1      //  if (s_McuTxCmd_buf == C_TXPERIODUP)
+ 465   1      //  {//周期查询数据
+ 466   1      
+ 467   1      //  }
+ 468   1      //  else
+ 469   1        if (s_McuTxCmd_buf > C_TXPERIODUP)
+ 470   1          {//有数据在发送
+ 471   2      //    s_TxQueryCycle_cnt = 0;
+ 472   2          switch(s_McuTxCmd_buf)
+ 473   2          {
+ 474   3            case C_TXUPALDATA:
+ 475   3              {//发送全部数据
+ 476   4              UpAlldata_Fun();
+ 477   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 478   4              s_McuTxCmd_buf = C_TXINVE;
+ 479   4            }break;
+ 480   3            case C_TXSETWIFICFG:
+ 481   3              {//发送WiFi配置指令
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 9   
+
+ 482   4                ResetWifi_Fun1();
+ 483   4                //g_Wifi_CNNSta = WIFI_DIS_OFF;
+ 484   4                //SetWifiCfg_Fun();
+ 485   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 486   4                s_McuTxCmd_buf = C_TXINVE;          
+ 487   4            }break;
+ 488   3            case C_TXASKCMD:
+ 489   3              {//发送应答的数据
+ 490   4              QueryWifi_existfun();
+ 491   4              s_McuTxCmd_buf = C_TXINVE;          
+ 492   4            }break; 
+ 493   3            case C_TXQUERYPKID:
+ 494   3              {//发送查询PID和PKEY
+ 495   4              //  QueryPIDKey_Fun();
+ 496   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 497   4                s_McuTxCmd_buf = C_TXINVE;
+ 498   4            }break;     
+ 499   3            case C_TXQUERYWIFISTA:
+ 500   3              {//发送查询wifi连接状态
+ 501   4                QueryWifi_StaFun();
+ 502   4      //        if (g_WIFIAPI_f.bits.b_WifiCfg_En)
+ 503   4      //        {//手动配网的时候要重复发
+ 504   4      //          s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 505   4      //          s_McuTxCmd_buf = C_TXINVE;          
+ 506   4      //        }
+ 507   4      //        else
+ 508   4      //          {//每5S发送的时候不重复发
+ 509   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 510   4                s_McuTxCmd_buf = C_TXINVE;            
+ 511   4      //        }       
+ 512   4            }break; 
+ 513   3            case C_TXSETPKID:
+ 514   3              {//发送设置PID和PKEY，要应答NB板发送的数据，所以优先级要高点
+ 515   4                QueryWifi_CloundFun();
+ 516   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 517   4                s_McuTxCmd_buf = C_TXINVE;
+ 518   4            }break; 
+ 519   3            case C_TXRESTARWIFI:
+ 520   3              {//发送重启wifi
+ 521   4                RestartWifi_Fun();
+ 522   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 523   4                s_McuTxCmd_buf = C_TXINVE;
+ 524   4            }break;
+ 525   3            case C_TXRESETWIFI:
+ 526   3              {//发送重置wifi
+ 527   4                ResetWifi_Fun2();
+ 528   4                //g_Wifi_CNNSta = WIFI_DIS_OFF;
+ 529   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 530   4                s_McuTxCmd_buf = C_TXINVE;
+ 531   4            }break;
+ 532   3            case C_TXCHKWIFIT:
+ 533   3              {//查询wifi时间
+ 534   4                QueryWifi_TimeFun();
+ 535   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 536   4                s_McuTxCmd_buf = C_TXINVE;
+ 537   4            }break;       
+ 538   3            case C_TXUPCURSTA:
+ 539   3              {//发送当前状态值       
+ 540   4                Duint_UartBuf.data_id = WIFITAG_WORKSTA; //4.数据ID
+ 541   4                Duint_UartBuf.data_len_t.low = 0x04;//6.数据长度低字节  
+ 542   4                if(g_State_Work == C_WorkState_Water)
+ 543   4                {
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 10  
+
+ 544   5                   Duint_UartBuf.u32_data_val.uniByte[0] = 0x02;
+ 545   5                   Duint_UartBuf.u32_data_val.uniByte[1] = 0x00;
+ 546   5                   Duint_UartBuf.u32_data_val.uniByte[2] = 0x00;
+ 547   5                   Duint_UartBuf.u32_data_val.uniByte[3] = 0x00;
+ 548   5                }
+ 549   4                else
+ 550   4                {
+ 551   5                   Duint_UartBuf.u32_data_val.uniByte[0] = 0x01;
+ 552   5                   Duint_UartBuf.u32_data_val.uniByte[1] = 0x00;
+ 553   5                   Duint_UartBuf.u32_data_val.uniByte[2] = 0x00;
+ 554   5                   Duint_UartBuf.u32_data_val.uniByte[3] = 0x00;
+ 555   5                }           
+ 556   4                UpDWordByteData_Fun();          
+ 557   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 558   4                s_McuTxCmd_buf = C_TXINVE;
+ 559   4            }break;
+ 560   3            case C_TXUPCFREMAIN:
+ 561   3              {//发送CF剩余时间
+ 562   4                Duint_UartBuf.data_id = WIFITAG_CFLIFE; //4.数据ID
+ 563   4                Duint_UartBuf.data_len_t.low = 0x04;//6.数据长度低字节
+ 564   4                Duint_UartBuf.u32_data_val.uniByte[0] = g_F1_Percent;
+ 565   4                Duint_UartBuf.u32_data_val.uniByte[1] = 0x00;
+ 566   4                Duint_UartBuf.u32_data_val.uniByte[2] = 0x00;
+ 567   4                Duint_UartBuf.u32_data_val.uniByte[3] = 0x00;                                 
+ 568   4                UpDWordByteData_Fun();
+ 569   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 570   4                s_McuTxCmd_buf = C_TXINVE;
+ 571   4            }break;
+ 572   3            case C_TXUPROREMAIN:
+ 573   3              {//发送RO 剩余时间
+ 574   4                Duint_UartBuf.data_id = WIFITAG_ROLIFE; //4.数据ID
+ 575   4                Duint_UartBuf.data_len_t.low = 0x04;//6.数据长度低字节
+ 576   4                Duint_UartBuf.u32_data_val.uniByte[0] = g_F2_Percent;
+ 577   4                Duint_UartBuf.u32_data_val.uniByte[1] = 0x00;
+ 578   4                Duint_UartBuf.u32_data_val.uniByte[2] = 0x00;
+ 579   4                Duint_UartBuf.u32_data_val.uniByte[3] = 0x00;                                     
+ 580   4                UpDWordByteData_Fun();
+ 581   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 582   4                s_McuTxCmd_buf = C_TXINVE;
+ 583   4            }break;
+ 584   3            case C_TXUPTDSOUT:
+ 585   3              {//发送出水TDS值
+ 586   4                Duint_UartBuf.data_id = WIFITAG_OUTTDS; //4.数据ID
+ 587   4                Duint_UartBuf.data_len_t.low = 0x04;//6.数据长度低字节
+ 588   4                Duint_UartBuf.u32_data_val.uniByte[0] = (TDSOUT_Param.TDS_Value&0x00ff);
+ 589   4                Duint_UartBuf.u32_data_val.uniByte[1] = (TDSOUT_Param.TDS_Value&0xff00)>>8; 
+ 590   4                Duint_UartBuf.u32_data_val.uniByte[2] = 0x00;
+ 591   4                Duint_UartBuf.u32_data_val.uniByte[3] = 0x00;         
+ 592   4                UpDWordByteData_Fun();
+ 593   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 594   4                s_McuTxCmd_buf = C_TXINVE;
+ 595   4            }break;
+ 596   3            case C_TXUPERROR:
+ 597   3              {//发送故障状态
+ 598   4                Duint_UartBuf.data_id = WIFITAG_ERRSTA; //4.数据ID
+ 599   4                Duint_UartBuf.data_len_t.low = 0x04;//6.数据长度低字节
+ 600   4                if(g_Error_Flag & cf_Error3)
+ 601   4                {//漏水故障
+ 602   5                  Duint_UartBuf.u32_data_val.uniByte[0] = 2;
+ 603   5                }
+ 604   4                else if ((g_Error_Flag & cf_Error1) || F_WaterOverTime)
+ 605   4                {//超时 
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 11  
+
+ 606   5                  Duint_UartBuf.u32_data_val.uniByte[0] = 43;
+ 607   5                }
+ 608   4                else if (g_Error_Flag & cf_Error2)
+ 609   4                {//频繁启停
+ 610   5                  Duint_UartBuf.u32_data_val.uniByte[0] = 46;
+ 611   5                }
+ 612   4                else if (g_Error_Flag & cf_Error6)
+ 613   4                {//低温故障
+ 614   5                  Duint_UartBuf.u32_data_val.uniByte[0] = 47;
+ 615   5                }
+ 616   4                else if (g_F_RX_Error)
+ 617   4                {//通讯故障
+ 618   5                  Duint_UartBuf.u32_data_val.uniByte[0] = 29;
+ 619   5                }
+ 620   4                else
+ 621   4                {
+ 622   5                  s_u8FIRMTx2Buf[10] = 0;
+ 623   5                }
+ 624   4                Duint_UartBuf.u32_data_val.uniByte[1] = 0x00; 
+ 625   4                Duint_UartBuf.u32_data_val.uniByte[2] = 0x00;
+ 626   4                Duint_UartBuf.u32_data_val.uniByte[3] = 0x00;
+ 627   4                UpDWordByteData_Fun();
+ 628   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 629   4                s_McuTxCmd_buf = C_TXINVE;
+ 630   4            }break;
+ 631   3            case C_TXUPRINSE:
+ 632   3              {//发送冲洗状态
+ 633   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 634   4                s_McuTxCmd_buf = C_TXINVE;
+ 635   4            }break; 
+ 636   3            case C_TXSETCID:
+ 637   3              {//发送配置信息CID
+ 638   4                s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 639   4                s_McuTxCmd_buf = C_TXINVE;
+ 640   4                SetWifiCID();
+ 641   4            }break;
+ 642   3            case C_TXSETBRAND:
+ 643   3            {//发送配置信息BRAND
+ 644   4              SetWifiBRAND();
+ 645   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 646   4              s_McuTxCmd_buf = C_TXINVE;        
+ 647   4            }break; 
+ 648   3            case C_TXSETSSID:
+ 649   3            {////发送配置信息SSID
+ 650   4              SetWifiSOFTAP_SSID();
+ 651   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 652   4              s_McuTxCmd_buf = C_TXINVE;        
+ 653   4            }break; 
+ 654   3            case C_TXSETUUID:
+ 655   3            {////发送配置信息SSID
+ 656   4              SetWifiUUID();
+ 657   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 658   4              s_McuTxCmd_buf = C_TXINVE;        
+ 659   4            }break; 
+ 660   3            case C_TXSETPUBKEY:
+ 661   3            {//发送配置信息PUBKEY
+ 662   4              SetWifiPUB_KEY();
+ 663   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 664   4              s_McuTxCmd_buf = C_TXINVE;        
+ 665   4            }break; 
+ 666   3            case C_TXSETPRIVATEKEY:
+ 667   3            {//发送配置信息PRIVATEKEY
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 12  
+
+ 668   4              SetWifiPRIVATE_KEY();
+ 669   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 670   4              s_McuTxCmd_buf = C_TXINVE;        
+ 671   4            }break;   
+ 672   3            case C_TXSETCONFIG:
+ 673   3            {//发送CONFIG
+ 674   4              SetWifiCfg_Fun();
+ 675   4              s_McuTxCmd_pre = s_McuTxCmd_buf;
+ 676   4              s_McuTxCmd_buf = C_TXINVE;        
+ 677   4            }break;       
+ 678   3            case C_TXWAIT:
+ 679   3            {//等待重发
+ 680   4              s_ResendT_cnt++;
+ 681   4              if (s_ResendT_cnt >= C_RESEND_TIME)
+ 682   4              {
+ 683   5                s_ResendT_cnt = 0;
+ 684   5      //          if (s_Resend_numbers < C_UARTTxRESEND_NUM)
+ 685   5      //          {//数据重发3次
+ 686   5                  s_McuTxCmd_buf = s_McuTxCmd_pre;
+ 687   5      //            s_Resend_numbers++;
+ 688   5      //          }
+ 689   5      //          else
+ 690   5      //          {
+ 691   5      //            s_McuTxCmd_buf = C_TXPERIODUP;
+ 692   5      //          }
+ 693   5              }
+ 694   4            }break; 
+ 695   3            case C_TXINVE:
+ 696   3            {
+ 697   4              s_TxIntev_cnt++;
+ 698   4              if (s_TxIntev_cnt >= C_SENDINVER_TIME)
+ 699   4              {
+ 700   5                s_TxIntev_cnt = 0;
+ 701   5                s_McuTxCmd_buf = C_TXPERIODUP;
+ 702   5              }
+ 703   4            }break;   
+ 704   3          }   
+ 705   2        } 
+ 706   1      }
+ 707          /*
+ 708          #define CMD_HAVEWIFI       0X01    //wifi模组是否存在
+ 709          #define CMD_WIFIRSTAR      0X02    //重启WiFi模组
+ 710          #define CMD_WIFIRESET      0X03    //复位WiFi模组
+ 711          #define CMD_WIFISETPK      0X04    //配置平台信息
+ 712          #define CMD_WIFICNN_STA    0X11    //wifi模组网络状态下发
+ 713          #define CMD_QUEWIFI_STA    0X12    //查询WiFi模组联网状态
+ 714          #define CMD_WIFICFG        0X13    //配网指令
+ 715          #define CMD_WIFICLOUD_STA  0X21    //下发云端状态
+ 716          #define CMD_QUEWIFICLOUND  0X22    //查询wifi模组的服务器连接状态
+ 717          #define CMD_QUEWIFIUNBIND  0X23    //解绑指令
+ 718          #define CMD_QUEWIFIUTC     0X24    //查询UTC时间
+ 719          #define CMD_PRODATA_UP     0X26    //上报属性数据
+ 720          */
+ 721          /**
+ 722          *@ Description:接收数据处理
+ 723          * @param req - none
+ 724          * @param ind - none
+ 725          * @return none 15ms时基
+ 726          */
+ 727          void WIFI_Receive_handle(void)
+ 728          {
+ 729   1        int i = 0;
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 13  
+
+ 730   1        unsigned int length = 0;
+ 731   1        unsigned char temp1 = 0,temp2 = 0;
+ 732   1        QLEN(head,tail,&RX_ISR_LEN,L_RX_LENGTH);
+ 733   1        if(RX_ISR_LEN>=5)
+ 734   1        {
+ 735   2          for(i=0;i<RX_ISR_LEN;i++)
+ 736   2          {
+ 737   3            GETQ(RX_ISR_BUF,head,tail,&temp1,i,L_RX_LENGTH);
+ 738   3            if((temp1==0xC0) && recount<10)
+ 739   3            {
+ 740   4              headre[recount] = (head+i)%L_RX_LENGTH;
+ 741   4            }
+ 742   3            if((temp1==0xD0) && recount<10)
+ 743   3            {
+ 744   4              tailre[recount] = (head+i+1)%L_RX_LENGTH;
+ 745   4              recount++;
+ 746   4              if(recount>=10)
+ 747   4              {
+ 748   5                recount = 10;
+ 749   5              }
+ 750   4            }
+ 751   3          }
+ 752   2          if(recount>0)
+ 753   2          {
+ 754   3            head = (tailre[recount-1])%L_RX_LENGTH;
+ 755   3            if(recount<=10 && tailre[recount-1] == tail)
+ 756   3            {
+ 757   4              head = tail;
+ 758   4            }
+ 759   3          }
+ 760   2        }
+ 761   1        /*WiFi断开连接判断*/
+ 762   1        Wifi_Disconnect_cnt++;
+ 763   1        if (Wifi_Disconnect_cnt >= WIFI_UART_DISCONENCT_TIME)
+ 764   1        {//
+ 765   2          Wifi_Disconnect_cnt = WIFI_UART_DISCONENCT_TIME;
+ 766   2          g_Wifi_CNNSta = WIFI_DIS_OFF;
+ 767   2        }
+ 768   1        /*接收数据成功处理*/
+ 769   1        if(cxcount<recount)
+ 770   1        {
+ 771   2          s_ReceiveTimeMS = 0;
+ 772   2          QLEN(headre[cxcount],tailre[cxcount],&length,L_RX_LENGTH);
+ 773   2          s_Rx2data_len = length;
+ 774   2          for(i=0;i<=length;i++)
+ 775   2          {
+ 776   3            GETQ(RX_ISR_BUF,headre[cxcount],tailre[cxcount],&s_u8FIRMRx2Buf[i],i,L_RX_LENGTH);//数据长度高八位
+ 777   3          }
+ 778   2          /*解码接收到的数据*/
+ 779   2          RxDecode_DealFun();
+ 780   2          /*计算接收数据的校验值*/
+ 781   2          s_wifibuf1 = wifi_crc8(&s_u8Rx2Buf[2],(s_RxFirmLen - FRAMFORMAT_LEN));
+ 782   2          if (s_wifibuf1 == s_u8Rx2Buf[s_RxFirmLen-2])
+ 783   2          {//校验码正确
+ 784   3            s_TxQueryCycle_cnt = 2;
+ 785   3            g_McuTxCmd_M.bits.b_AllData_up = 0;     
+ 786   3            switch(s_u8Rx2Buf[1])   ///判断命令
+ 787   3            {
+ 788   4              case CMD_HAVEWIFI:
+ 789   4              {//wifi模组是否存在 0x01
+ 790   5                if(s_set_platfrom == 0)
+ 791   5                s_set_platfrom = 1;
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 14  
+
+ 792   5                s_McuTxCmd_buf = C_TXINVE;
+ 793   5                /*测试WiFi串口的完整性*/
+ 794   5                g_facwifi_uart_ok_f = 1;
+ 795   5              }break;
+ 796   4              case CMD_WIFIRSTAR:
+ 797   4              {//重启WiFi模组 0x02
+ 798   5                s_McuTxCmd_buf = C_TXINVE;
+ 799   5              }break;
+ 800   4              case CMD_WIFIRESET:
+ 801   4              {//复位WiFi模组 0x03
+ 802   5                if(s_u8Rx2Buf[2] == 0x00)
+ 803   5                {
+ 804   6                  g_McuTxCmd_H.bits.b_SETconfig = 1;
+ 805   6                }
+ 806   5                s_McuTxCmd_buf = C_TXINVE;
+ 807   5              }break;
+ 808   4              case CMD_WIFISETPK:
+ 809   4              {//配置平台信息0x04
+ 810   5                if(s_u8Rx2Buf[2]==0x01)
+ 811   5                {
+ 812   6                  
+ 813   6                }
+ 814   5                else
+ 815   5                {
+ 816   6                  s_set_platfrom++;
+ 817   6                  if(s_set_platfrom>=7)
+ 818   6                  {
+ 819   7                    s_set_platfrom = 7;
+ 820   7                  }
+ 821   6                }
+ 822   5                s_McuTxCmd_buf = C_TXINVE;
+ 823   5              }break;
+ 824   4              case CMD_WIFICNN_STA:
+ 825   4              {//wifi模组网络状态下发 0x11  
+ 826   5                if(s_u8Rx2Buf[2]==0x00)
+ 827   5                {
+ 828   6                  g_Wifi_CNNSta = WIFI_DIS_OFF;
+ 829   6                  wifi_off = 0;
+ 830   6                }           
+ 831   5                s_McuTxCmd_buf = C_TXINVE;
+ 832   5              }break;
+ 833   4              case CMD_QUEWIFI_STA:
+ 834   4              {//查询WiFi模组联网状态   0x12  
+ 835   5                s_set_platfrom = 8;
+ 836   5                if(s_u8Rx2Buf[2]==0x00 || s_u8Rx2Buf[2]==0x01)
+ 837   5                {
+ 838   6                  g_McuTxCmd_H.bits.b_SETconfig = 1;
+ 839   6                }         
+ 840   5                s_McuTxCmd_buf = C_TXINVE;
+ 841   5              }break;
+ 842   4              case CMD_WIFICFG:
+ 843   4              {//配网指令 0x13
+ 844   5                if(s_u8Rx2Buf[2]==0x00)
+ 845   5                {
+ 846   6                  g_Wifi_CNNSta = WIFI_DIS_INCN;
+ 847   6                  wifi_off = 0;
+ 848   6                }
+ 849   5                s_McuTxCmd_buf = C_TXINVE;          
+ 850   5              }break;
+ 851   4              case CMD_WIFICLOUD_STA:
+ 852   4              {//下发云端状态 0x21
+ 853   5                if(s_u8Rx2Buf[3]==0x01)
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 15  
+
+ 854   5                {
+ 855   6                  g_Wifi_CNNSta = WIFI_DIS_OKCN;
+ 856   6                }
+ 857   5                else if(s_u8Rx2Buf[3]==0x00 || s_u8Rx2Buf[3]==0x03)
+ 858   5                {
+ 859   6                  g_Wifi_CNNSta = WIFI_DIS_OFF;
+ 860   6                  if(s_u8Rx2Buf[3] == 0x03)
+ 861   6                  {
+ 862   7                    g_McuTxCmd_L.bits.b_WifiCfg_s = 1;
+ 863   7                    g_Wifi_CNNSta = WIFI_DIS_INCN;
+ 864   7                  }
+ 865   6                } 
+ 866   5                s_McuTxCmd_buf = C_TXINVE;
+ 867   5              }break; 
+ 868   4              case CMD_QUEWIFICLOUND:
+ 869   4              {//查询wifi模组的服务器连接状态 0x22    
+ 870   5                if(s_u8Rx2Buf[3]==0x01)
+ 871   5                {
+ 872   6                  g_Wifi_CNNSta = WIFI_DIS_OKCN;
+ 873   6                }
+ 874   5      //          else
+ 875   5      //          {
+ 876   5      //            if(g_Wifi_CNNSta == WIFI_DIS_OKCN)
+ 877   5      //            g_Wifi_CNNSta = WIFI_DIS_OFF;
+ 878   5      //          }           
+ 879   5                s_McuTxCmd_buf = C_TXINVE;
+ 880   5              }break; 
+ 881   4              case CMD_QUEWIFIUNBIND:
+ 882   4              {//解绑指令 0x23  
+ 883   5                g_McuTxCmd_L.bits.b_WifiCfg_s = 1;
+ 884   5                s_McuTxCmd_buf = C_TXINVE;
+ 885   5              }break; 
+ 886   4              case CMD_QUEWIFIUTC:
+ 887   4              {//查询UTC时间 0x24
+ 888   5                if(s_u8Rx2Buf[2] == 0x01)
+ 889   5                {
+ 890   6                  g_Calendar_now.calend_data.c_flag = s_u8Rx2Buf[2];
+ 891   6                  g_Calendar_now.calend_data.c_year = s_u8Rx2Buf[3];
+ 892   6                  g_Calendar_now.calend_data.c_month = s_u8Rx2Buf[4];
+ 893   6                  g_Calendar_now.calend_data.c_day = s_u8Rx2Buf[5];
+ 894   6                  if(s_u8Rx2Buf[6]<14)
+ 895   6                  g_Calendar_now.calend_data.c_hour = s_u8Rx2Buf[6]+8;
+ 896   6                  else
+ 897   6                  g_Calendar_now.calend_data.c_hour = (s_u8Rx2Buf[6]+8)-24; 
+ 898   6                  g_Calendar_now.calend_data.c_minute = s_u8Rx2Buf[7];
+ 899   6                  g_Calendar_now.calend_data.c_second = s_u8Rx2Buf[8];
+ 900   6                  g_Calendar_now.calend_data.c_week = s_u8Rx2Buf[9];
+ 901   6                }
+ 902   5                else
+ 903   5                g_Calendar_now.calend_data.c_flag = 0;
+ 904   5                s_McuTxCmd_buf = C_TXINVE;
+ 905   5              }break;
+ 906   4              case CMD_PRODATA_UP:
+ 907   4              {//下发属性数据 0x26
+ 908   5                switch(s_u8Rx2Buf[2])
+ 909   5                {
+ 910   6                  case WIFITAG_HANDCLR:
+ 911   6                  {//一键冲洗0x0a
+ 912   7                    if(s_u8Rx2Buf[4] == 0x00)
+ 913   7                    {//关闭
+ 914   8                      g_FilterClrTimer = 0;
+ 915   8                      g_WIFIUse_flag.bits.b_keyclr_app_f = 0;
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 16  
+
+ 916   8                    }
+ 917   7                    else if(s_u8Rx2Buf[4] == 0x01)
+ 918   7                    {//开启
+ 919   8                      g_FilterClrTimer = C_WorkClrTimer_20s;
+ 920   8                      g_WIFIUse_flag.bits.b_keyclr_app_f = 1;
+ 921   8                    }
+ 922   7                  }break;
+ 923   6                  case WIFITAG_CFRESET:
+ 924   6                  {//CF复位0x0b
+ 925   7                    if(s_u8Rx2Buf[4] == 0x00)
+ 926   7                    {//关闭
+ 927   8                      
+ 928   8                    }
+ 929   7                    else if(s_u8Rx2Buf[4] == 0x01)
+ 930   7                    {//开启
+ 931   8                      g_RstFilter_cmd |= C_RST_CF_FILTER;
+ 932   8                    }
+ 933   7                  }break;
+ 934   6                  case WIFITAG_RORESET:
+ 935   6                  {//RO复位0x09
+ 936   7                    if(s_u8Rx2Buf[4] == 0x00)
+ 937   7                    {//关闭
+ 938   8                      
+ 939   8                    }
+ 940   7                    else if(s_u8Rx2Buf[4] == 0x01)
+ 941   7                    {//开启
+ 942   8                      g_RstFilter_cmd |= C_RST_RO_FILTER;
+ 943   8                    }
+ 944   7                  }break;
+ 945   6                  case WIFITAG_WATBREAK:
+ 946   6                  {//断水保护0x0d
+ 947   7                    if(s_u8Rx2Buf[4] == 0x00)
+ 948   7                    {//关闭
+ 949   8                      g_KeyType |= SHIELDPROTECT_OK;
+ 950   8                      BuzzConfig_fun(3,10,2); 
+ 951   8                    }
+ 952   7                    else if(s_u8Rx2Buf[4] == 0x01)
+ 953   7                    {//开启
+ 954   8                      g_KeyType &= ~SHIELDPROTECT_OK;
+ 955   8                      BuzzConfig_fun(30,1,1);
+ 956   8                    }
+ 957   7                  }break;
+ 958   6                  case WIFITAG_NOUSESW:
+ 959   6                  {//简单鲜活水保护0x0e
+ 960   7                    if(s_u8Rx2Buf[4] == 0x00)
+ 961   7                    {//关闭
+ 962   8                      g_KeyType |= SHIELDNOUSERCLR_OK;
+ 963   8                      BuzzConfig_fun(3,10,2);
+ 964   8                    }
+ 965   7                    else if(s_u8Rx2Buf[4] == 0x01)
+ 966   7                    {//开启   
+ 967   8                      g_KeyType &= ~SHIELDNOUSERCLR_OK;
+ 968   8                      BuzzConfig_fun(30,1,1);
+ 969   8                    }
+ 970   7                  }break;
+ 971   6                  case WIFITAG_HOLYSW:
+ 972   6                  {//零陈水保护0x0f
+ 973   7                    if(s_u8Rx2Buf[4] == 0x00)
+ 974   7                    {//关闭
+ 975   8                      g_KeyType |= SHIELDHOLYCLR_OK;
+ 976   8                      BuzzConfig_fun(3,10,2); 
+ 977   8                    }
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 17  
+
+ 978   7                    else if(s_u8Rx2Buf[4] == 0x01)
+ 979   7                    {//开启 
+ 980   8                      g_KeyType &= ~SHIELDHOLYCLR_OK;
+ 981   8                      BuzzConfig_fun(30,1,1);
+ 982   8                    }
+ 983   7                  }break;
+ 984   6                  default :
+ 985   6                  break;
+ 986   6                }
+ 987   5                s_McuTxCmd_buf = C_TXINVE;
+ 988   5              }break;
+ 989   4              default :
+ 990   4              break;
+ 991   4            }
+ 992   3          }
+ 993   2          else
+ 994   2          {//校验码错误
+ 995   3            
+ 996   3          }
+ 997   2          f_Receive2_suc = 0;
+ 998   2          Wifi_Disconnect_cnt = 0;
+ 999   2          f_WifiRxing = 0;  
+1000   2          cxcount++;
+1001   2          if(cxcount>=recount)
+1002   2          {
+1003   3           headre[0] = tailre[cxcount-1];
+1004   3           if(recount>0)
+1005   3           head = (tailre[recount-1])%L_RX_LENGTH;
+1006   3           cxcount =0;
+1007   3           recount = 0;
+1008   3          }
+1009   2        } 
+1010   1        QLEN(head,tail,&RX_ISR_LEN,L_RX_LENGTH);
+1011   1        if(RX_ISR_LEN>=L_RX_LENGTH)
+1012   1        {
+1013   2            cxcount =0;
+1014   2            recount = 0;
+1015   2            head = tail;
+1016   2        } 
+1017   1      }
+1018          
+1019          /*WIFI_ReceiveRst 
+1020          *@description:多久没接收到下一帧数据复位接收参数，放在4模式的时基里面,原来放在15ms的时基里面，发现有可能
+1021          *造成接收处理异常，复位的时间太长了，这个复位是2个字节的接收间隔。
+1022          *@param:none      
+1023          *@param:none
+1024          *@return:none
+1025          */
+1026          void WIFI_ReceiveRst(void)
+1027          {
+1028   1        /*接收复位计时*/
+1029   1          if (f_WifiRxing)
+1030   1          {
+1031   2            s_ReceiveTimeMS++;
+1032   2            if (s_ReceiveTimeMS >= C_UARTRxRST_TIME)
+1033   2            {//开始接收数据12ms内没有接收完成认为超时，复位
+1034   3              s_ReceiveTimeMS = 0;
+1035   3              f_WifiRxing = 0;
+1036   3              s_Rx2Order = 0;
+1037   3            }
+1038   2          }   
+1039   1      }
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 18  
+
+1040          
+1041          /*QueryWifi_existfun 
+1042          *@description:查询WiFi模组是否存在
+1043          *@param:none      
+1044          *@param:none
+1045          *@return:none
+1046          */
+1047          void QueryWifi_existfun(void)
+1048          {
+1049   1        s_TxFirmLen = 5;
+1050   1        s_TX_Length = s_TxFirmLen;
+1051   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1052   1        s_u8FIRMTx2Buf[1] = CMD_HAVEWIFI; //
+1053   1        s_u8FIRMTx2Buf[2] = 0x00;
+1054   1        s_u8FIRMTx2Buf[3] = 0x00;
+1055   1        TxSwitchCode_DealFun(); //转码
+1056   1        s_u8FIRMTx2Buf[4] = FRAME_EOP; //5.尾码
+1057   1        Uart2_Send_EnFun(); 
+1058   1      }
+1059          /*QueryWifi_StaFun 
+1060          *@description:查询wifi连接状态
+1061          *@param:none      
+1062          *@param:none
+1063          *@return:none
+1064          */
+1065          void QueryWifi_StaFun(void)
+1066          {
+1067   1        s_TxFirmLen = 5;
+1068   1        s_TX_Length = s_TxFirmLen;
+1069   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1070   1        s_u8FIRMTx2Buf[1] = CMD_QUEWIFI_STA; //1.数据长度.h
+1071   1        s_u8FIRMTx2Buf[2] = 0x00; //2.
+1072   1        s_u8FIRMTx2Buf[3] = 0x00; //3.
+1073   1        TxSwitchCode_DealFun(); //转码
+1074   1        s_u8FIRMTx2Buf[4] = FRAME_EOP;//5.尾码
+1075   1        Uart2_Send_EnFun(); 
+1076   1      }
+1077          
+1078          /*QueryWifi_TimeFun 
+1079          *@description:查询wifi模糊时间
+1080          *@param:none      
+1081          *@param:none
+1082          *@return:none
+1083          */
+1084          void QueryWifi_TimeFun(void)
+1085          {
+1086   1        s_TxFirmLen = 5;
+1087   1        s_TX_Length = s_TxFirmLen;
+1088   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1089   1        s_u8FIRMTx2Buf[1] = CMD_QUEWIFIUTC; //1.命令.h
+1090   1        s_u8FIRMTx2Buf[2] = 0x01; //2..l
+1091   1        s_u8FIRMTx2Buf[3] = 0x07;
+1092   1        TxSwitchCode_DealFun(); //转码
+1093   1        s_u8FIRMTx2Buf[4] = FRAME_EOP;//5.尾码
+1094   1        Uart2_Send_EnFun();   
+1095   1      }
+1096          
+1097          /*SetWifiCfg_Fun 
+1098          *@description:设置wifi模组进入配网模式
+1099          *@param:none      
+1100          *@param:none
+1101          *@return:none
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 19  
+
+1102          */
+1103          void SetWifiCfg_Fun(void)
+1104          {
+1105   1        s_TxFirmLen = 8;
+1106   1        s_TX_Length = s_TxFirmLen;
+1107   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1108   1        s_u8FIRMTx2Buf[1] = CMD_WIFICFG; //1.数据指令
+1109   1        s_u8FIRMTx2Buf[2] = 0x02; //2.cloud.code
+1110   1        s_u8FIRMTx2Buf[3] = 0x03; //3.type
+1111   1        s_u8FIRMTx2Buf[4] = 0x78;//4.timeout.h
+1112   1        s_u8FIRMTx2Buf[5] = 0x00;//5.timeout.l
+1113   1        s_u8FIRMTx2Buf[6] = wifi_crc8(&s_u8FIRMTx2Buf[2],(s_TxFirmLen - FRAMFORMAT_LEN));//6.校验.l 
+1114   1        s_u8FIRMTx2Buf[7] = FRAME_EOP;//7.尾码
+1115   1        TxSwitchCode_DealFun(); //转码
+1116   1        Uart2_Send_EnFun();   
+1117   1      }
+1118          
+1119          /*RestartWifi_Fun 
+1120          *@description:重启wifi模组
+1121          *@param:none      
+1122          *@param:none
+1123          *@return:none
+1124          */
+1125          void RestartWifi_Fun(void)
+1126          {
+1127   1        s_TxFirmLen = 5;
+1128   1        s_TX_Length = s_TxFirmLen;
+1129   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1130   1        s_u8FIRMTx2Buf[1] = CMD_WIFIRSTAR; //1.命令
+1131   1        s_u8FIRMTx2Buf[2] = 0x00; //2.
+1132   1        s_u8FIRMTx2Buf[3] = 0x00; //3.校验
+1133   1        TxSwitchCode_DealFun(); //转码
+1134   1        s_u8FIRMTx2Buf[4] = FRAME_EOP;//5.尾码
+1135   1        Uart2_Send_EnFun();   
+1136   1      }
+1137          
+1138          /*ResetWifi_Fun 
+1139          *@description:复位Wifi模组
+1140          *@param:none      
+1141          *@param:none
+1142          *@return:none
+1143          */
+1144          void ResetWifi_Fun1(void)
+1145          {
+1146   1        s_TxFirmLen = 5;
+1147   1        s_TX_Length = s_TxFirmLen;
+1148   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1149   1        s_u8FIRMTx2Buf[1] = CMD_WIFIRESET; //1.命令.h
+1150   1        s_u8FIRMTx2Buf[2] = 0x01; //2..l
+1151   1        s_u8FIRMTx2Buf[3] = 0x07; //3.校验
+1152   1        TxSwitchCode_DealFun(); //转码
+1153   1        s_u8FIRMTx2Buf[4] = FRAME_EOP;//5.尾码
+1154   1        Uart2_Send_EnFun();   
+1155   1      } 
+1156          
+1157          /*ResetWifi_Fun 
+1158          *@description:复位Wifi模组
+1159          *@param:none      
+1160          *@param:none
+1161          *@return:none
+1162          */
+1163          void ResetWifi_Fun2(void)
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 20  
+
+1164          {
+1165   1        s_TxFirmLen = 5;
+1166   1        s_TX_Length = s_TxFirmLen;
+1167   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1168   1        s_u8FIRMTx2Buf[1] = CMD_WIFIRESET; //1.命令.h
+1169   1        s_u8FIRMTx2Buf[2] = 0x02; //2..l
+1170   1        s_u8FIRMTx2Buf[3] = 0x0e; //3.校验
+1171   1        TxSwitchCode_DealFun(); //转码
+1172   1        s_u8FIRMTx2Buf[4] = FRAME_EOP;//5.尾码
+1173   1        Uart2_Send_EnFun();   
+1174   1      } 
+1175          /*UpOneByteData_Fun 
+1176          *@description:上传单字节数据
+1177          *@param:none      
+1178          *@param:none
+1179          *@return:none
+1180          */
+1181          void UpOneByteData_Fun(void)
+1182          {
+1183   1        s_TxFirmLen = 7;
+1184   1        s_TX_Length = s_TxFirmLen;
+1185   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1186   1        s_u8FIRMTx2Buf[1] = CMD_PRODATA_UP; //1.命令.h
+1187   1        s_u8FIRMTx2Buf[2] = Dchar_UartBuf.data_id; //4.数据ID
+1188   1        s_u8FIRMTx2Buf[3] = Dchar_UartBuf.data_len_t.low;//6.数据长度低字节
+1189   1        s_u8FIRMTx2Buf[4] = Dchar_UartBuf.data_v; //7.数据值
+1190   1        s_u8FIRMTx2Buf[5] = wifi_crc8(&s_u8FIRMTx2Buf[2],(s_TxFirmLen - FRAMFORMAT_LEN));//8.校验
+1191   1        TxSwitchCode_DealFun(); //转码
+1192   1        s_u8FIRMTx2Buf[6] = FRAME_EOP;//9.尾码
+1193   1        Uart2_Send_EnFun();   
+1194   1      }
+1195          
+1196          /*UpTwoByteData_Fun 
+1197          *@description:上传四字节数据
+1198          *@param:none      
+1199          *@param:none
+1200          *@return:none
+1201          */
+1202          void UpDWordByteData_Fun(void)
+1203          {
+1204   1        s_TxFirmLen = 10;
+1205   1        s_TX_Length = s_TxFirmLen;
+1206   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1207   1        s_u8FIRMTx2Buf[1] = CMD_PRODATA_UP; //3.指令
+1208   1        s_u8FIRMTx2Buf[2] = Duint_UartBuf.data_id; //4.数据ID
+1209   1        s_u8FIRMTx2Buf[3] = Duint_UartBuf.data_len_t.low;//6.数据长度低字节
+1210   1        s_u8FIRMTx2Buf[4] = Duint_UartBuf.u32_data_val.uniByte[0]; //7.数据值
+1211   1        s_u8FIRMTx2Buf[5] = Duint_UartBuf.u32_data_val.uniByte[1]; //7.数据值
+1212   1        s_u8FIRMTx2Buf[6] = Duint_UartBuf.u32_data_val.uniByte[2]; //7.数据值
+1213   1        s_u8FIRMTx2Buf[7] = Duint_UartBuf.u32_data_val.uniByte[3]; //7.数据值   
+1214   1        s_u8FIRMTx2Buf[8] = wifi_crc8(&s_u8FIRMTx2Buf[2],(s_TxFirmLen - FRAMFORMAT_LEN));//9.校验
+1215   1        TxSwitchCode_DealFun(); //转码
+1216   1        s_u8FIRMTx2Buf[9] = FRAME_EOP;//10.尾码
+1217   1        Uart2_Send_EnFun();   
+1218   1      }
+1219          
+1220          /*QueryWifi_CloundFun 
+1221          *@description:链接上云端
+1222          *@param:none      
+1223          *@param:none
+1224          *@return:none
+1225          */
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 21  
+
+1226          void QueryWifi_CloundFun(void)
+1227          {
+1228   1        s_TxFirmLen = 5;
+1229   1        s_TX_Length = s_TxFirmLen;
+1230   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1231   1        s_u8FIRMTx2Buf[1] = CMD_QUEWIFICLOUND; //1.命令
+1232   1        s_u8FIRMTx2Buf[2] = 0x02; //2.clound.code  京东云
+1233   1        s_u8FIRMTx2Buf[3] = 0x0E; //3.校验
+1234   1        TxSwitchCode_DealFun(); //转码
+1235   1        s_u8FIRMTx2Buf[4] = FRAME_EOP;//5.尾码
+1236   1        Uart2_Send_EnFun();   
+1237   1      }
+1238          /*SetWifiCID
+1239          *@description:设置平台CID信息
+1240          *@param:none      
+1241          *@param:none
+1242          *@return:none
+1243          */
+1244          void SetWifiCID(void)
+1245          {
+1246   1        unsigned char i = 0;
+1247   1        s_TxFirmLen = strlen(s_platfrom_cid);
+1248   1        s_TX_Length = s_TxFirmLen+4;
+1249   1        for(i = 0;i<s_TxFirmLen;i++)
+1250   1        {
+1251   2          tempbuf[i] = s_platfrom_cid[i];
+1252   2        }
+1253   1        tempbuf[0] = 0x02;
+1254   1        for(i = 0;i<s_TxFirmLen;i++)
+1255   1        {
+1256   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1257   2        }
+1258   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1259   1        s_u8FIRMTx2Buf[1] = CMD_WIFISETPK; //1.命令
+1260   1        s_u8FIRMTx2Buf[s_TX_Length-2] = wifi_crc8(&tempbuf,s_TxFirmLen);//8.校验WifiData_CRCCheckFun(s_platfrom_c
+             -id);
+1261   1        TxSwitchCode_DealFun(); //转码
+1262   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;
+1263   1        Uart2_Send_EnFun(); 
+1264   1      }
+1265          /*SetWifiBRAND
+1266          *@description:设置平台BRAND信息
+1267          *@param:none      
+1268          *@param:none
+1269          *@return:none
+1270          */
+1271          void SetWifiBRAND(void)
+1272          {
+1273   1        unsigned char i = 0;
+1274   1        s_TxFirmLen = strlen(s_platfrom_brand);
+1275   1        s_TX_Length = s_TxFirmLen+4;
+1276   1        for(i = 0;i<s_TxFirmLen;i++)
+1277   1        {
+1278   2          tempbuf[i] = s_platfrom_brand[i];
+1279   2        }
+1280   1        tempbuf[0] = 0x02;
+1281   1        for(i = 0;i<s_TxFirmLen;i++)
+1282   1        {
+1283   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1284   2        }
+1285   1        //s_platfrom_brand[0] = 0x02;
+1286   1        for(i = 0;i<s_TxFirmLen;i++)
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 22  
+
+1287   1        {
+1288   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1289   2        }
+1290   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1291   1        s_u8FIRMTx2Buf[1] = CMD_WIFISETPK; //1.命令
+1292   1        s_u8FIRMTx2Buf[s_TX_Length-2] =wifi_crc8(&tempbuf,s_TxFirmLen);// WifiData_CRCCheckFun(s_platfrom_brand);
+1293   1        TxSwitchCode_DealFun(); //转码
+1294   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;
+1295   1        Uart2_Send_EnFun(); 
+1296   1      }
+1297          /*SetWifiSOFTAP_SSID
+1298          *@description:设置平台BRAND信息
+1299          *@param:none      
+1300          *@param:none
+1301          *@return:none
+1302          */
+1303          void SetWifiSOFTAP_SSID(void)
+1304          {
+1305   1        unsigned char i = 0;
+1306   1        s_TxFirmLen = strlen(s_platfrom_softap_ssid);
+1307   1        s_TX_Length = s_TxFirmLen+4;
+1308   1        for(i = 0;i<s_TxFirmLen;i++)
+1309   1        {
+1310   2          tempbuf[i] = s_platfrom_softap_ssid[i];
+1311   2        }
+1312   1        tempbuf[0] = 0x02;
+1313   1        for(i = 0;i<s_TxFirmLen;i++)
+1314   1        {
+1315   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1316   2        }
+1317   1        //s_platfrom_softap_ssid[0] = 0x02;
+1318   1        for(i = 0;i<s_TxFirmLen;i++)
+1319   1        {
+1320   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1321   2        }
+1322   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1323   1        s_u8FIRMTx2Buf[1] = CMD_WIFISETPK; //1.命令
+1324   1        s_u8FIRMTx2Buf[s_TX_Length-2] = wifi_crc8(&tempbuf,s_TxFirmLen);//WifiData_CRCCheckFun(s_platfrom_softap_
+             -ssid);
+1325   1        TxSwitchCode_DealFun(); //转码
+1326   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;
+1327   1        Uart2_Send_EnFun(); 
+1328   1      }
+1329          /*SetWifiUUID
+1330          *@description:设置平台UUID信息
+1331          *@param:none      
+1332          *@param:none
+1333          *@return:none
+1334          */
+1335          void SetWifiUUID(void)
+1336          {
+1337   1        unsigned char i = 0;
+1338   1        s_TxFirmLen = strlen(s_platfrom_uuid);
+1339   1        s_TX_Length = s_TxFirmLen+4;
+1340   1        for(i = 0;i<s_TxFirmLen;i++)
+1341   1        {
+1342   2          tempbuf[i] = s_platfrom_uuid[i];
+1343   2        }
+1344   1        tempbuf[0] = 0x02;
+1345   1        for(i = 0;i<s_TxFirmLen;i++)
+1346   1        {
+1347   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 23  
+
+1348   2        }
+1349   1        //s_platfrom_pub_key[0] = 0x02;
+1350   1        for(i = 0;i<s_TxFirmLen;i++)
+1351   1        {
+1352   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1353   2        }
+1354   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1355   1        s_u8FIRMTx2Buf[1] = CMD_WIFISETPK; //1.命令
+1356   1        s_u8FIRMTx2Buf[s_TX_Length-2] = wifi_crc8(&tempbuf,s_TxFirmLen);// WifiData_CRCCheckFun(s_platfrom_pub_ke
+             -y);
+1357   1        TxSwitchCode_DealFun(); //转码
+1358   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;
+1359   1        Uart2_Send_EnFun(); 
+1360   1      }
+1361          /*SetWifiSOPUB_KEY
+1362          *@description:设置平台BRAND信息
+1363          *@param:none      
+1364          *@param:none
+1365          *@return:none
+1366          */
+1367          void SetWifiPUB_KEY(void)
+1368          {
+1369   1        unsigned char i = 0;
+1370   1        s_TxFirmLen = strlen(s_platfrom_pub_key);
+1371   1        s_TX_Length = s_TxFirmLen+4;
+1372   1        for(i = 0;i<s_TxFirmLen;i++)
+1373   1        {
+1374   2          tempbuf[i] = s_platfrom_pub_key[i];
+1375   2        }
+1376   1        tempbuf[0] = 0x02;
+1377   1        for(i = 0;i<s_TxFirmLen;i++)
+1378   1        {
+1379   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1380   2        }
+1381   1        //s_platfrom_pub_key[0] = 0x02;
+1382   1        for(i = 0;i<s_TxFirmLen;i++)
+1383   1        {
+1384   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1385   2        }
+1386   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1387   1        s_u8FIRMTx2Buf[1] = CMD_WIFISETPK; //1.命令
+1388   1        s_u8FIRMTx2Buf[s_TX_Length-2] = wifi_crc8(&tempbuf,s_TxFirmLen);// WifiData_CRCCheckFun(s_platfrom_pub_ke
+             -y);
+1389   1        TxSwitchCode_DealFun(); //转码
+1390   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;
+1391   1        Uart2_Send_EnFun(); 
+1392   1      }
+1393          
+1394          /*SetWifiPRIVATE_KEY
+1395          *@description:设置平台private_key信息
+1396          *@param:none      
+1397          *@param:none
+1398          *@return:none
+1399          */
+1400          void SetWifiPRIVATE_KEY(void)
+1401          {
+1402   1        unsigned char i = 0;
+1403   1        s_TxFirmLen = strlen(s_platfrom_private_key);
+1404   1        s_TX_Length = s_TxFirmLen+4;
+1405   1        for(i = 0;i<s_TxFirmLen;i++)
+1406   1        {
+1407   2          tempbuf[i] = s_platfrom_private_key[i];
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 24  
+
+1408   2        }
+1409   1        tempbuf[0] = 0x02;
+1410   1        for(i = 0;i<s_TxFirmLen;i++)
+1411   1        {
+1412   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1413   2        }
+1414   1        //s_platfrom_private_key[0] = 0x02;
+1415   1        for(i = 0;i<s_TxFirmLen;i++)
+1416   1        {
+1417   2          s_u8FIRMTx2Buf[2+i] = tempbuf[i];
+1418   2        }
+1419   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1420   1        s_u8FIRMTx2Buf[1] = CMD_WIFISETPK; //1.命令
+1421   1        s_u8FIRMTx2Buf[s_TX_Length-2] = wifi_crc8(&tempbuf,s_TxFirmLen);//WifiData_CRCCheckFun(s_platfrom_private
+             -_key);
+1422   1        TxSwitchCode_DealFun(); //转码
+1423   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;
+1424   1        Uart2_Send_EnFun(); 
+1425   1      }
+1426          
+1427          /*UpAlldata_Fun 
+1428          *@description:传所有的数据
+1429          *@param:none      
+1430          *@param:none
+1431          *@return:none
+1432          */
+1433          void UpAlldata_Fun(void)
+1434          {
+1435   1        s_TxFirmLen = 4;               //指令和校验码+头码
+1436   1        s_u8FIRMTx2Buf[0] = FRAME_SOP; //0.头帧
+1437   1        s_u8FIRMTx2Buf[1] = CMD_PRODATA_UP; //3.指令
+1438   1        /*数据*/
+1439   1        /*出水TDS值*/
+1440   1        s_u8FIRMTx2Buf[2] = WIFITAG_OUTTDS;   //data.ID
+1441   1        s_u8FIRMTx2Buf[3] = 4;                //data.type & data.len.h
+1442   1        Duint_UartBuf.u32_data_val.uniDWord = (uint32_t)(g_TdsOut_Dis); //
+1443   1        s_u8FIRMTx2Buf[4] = Duint_UartBuf.u32_data_val.uniByte[3];  //data.value.0
+1444   1        s_u8FIRMTx2Buf[5] = Duint_UartBuf.u32_data_val.uniByte[2];  //data.value.1
+1445   1        s_u8FIRMTx2Buf[6] = Duint_UartBuf.u32_data_val.uniByte[1];  //data.value.2
+1446   1        s_u8FIRMTx2Buf[7] = Duint_UartBuf.u32_data_val.uniByte[0];  //data.value.3  
+1447   1        /*数据长度+*/
+1448   1        s_TxFirmLen += 6;   
+1449   1        
+1450   1        /*故障状态*/
+1451   1        s_u8FIRMTx2Buf[8] = WIFITAG_ERRSTA;
+1452   1        s_u8FIRMTx2Buf[9] = 4;
+1453   1        if (g_Error_Flag & cf_Error3)
+1454   1        {//漏水
+1455   2          s_u8FIRMTx2Buf[10] = 2;
+1456   2        }
+1457   1        else if ((g_Error_Flag & cf_Error1) || F_WaterOverTime)
+1458   1        {//超时 
+1459   2          s_u8FIRMTx2Buf[10] = 43;
+1460   2        }
+1461   1        else if (g_Error_Flag & cf_Error2)
+1462   1        {//频繁启停
+1463   2          s_u8FIRMTx2Buf[10] = 46;
+1464   2        }
+1465   1        else if (g_Error_Flag & cf_Error6)
+1466   1        {//低温故障
+1467   2          s_u8FIRMTx2Buf[10] = 47;
+1468   2        }
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 25  
+
+1469   1        else if(g_F_RX_Error)
+1470   1        {//通讯故障
+1471   2          s_u8FIRMTx2Buf[10] = 29;
+1472   2        } 
+1473   1        else
+1474   1        {
+1475   2          s_u8FIRMTx2Buf[10] = 0;
+1476   2        }
+1477   1        s_u8FIRMTx2Buf[11] = 0;
+1478   1        s_u8FIRMTx2Buf[12] = 0;
+1479   1        s_u8FIRMTx2Buf[13] = 0; 
+1480   1        /*数据长度+*/
+1481   1        s_TxFirmLen += 6;
+1482   1        
+1483   1        /*工作状态*/
+1484   1        s_u8FIRMTx2Buf[14] = WIFITAG_WORKSTA;
+1485   1        s_u8FIRMTx2Buf[15] = 4;
+1486   1        if(F_WaterOverTime||(g_Error_Flag & cf_Error_Work) || g_F_RX_Error)
+1487   1        {
+1488   2          s_u8FIRMTx2Buf[16] = CURSTA_ERROR;
+1489   2        }
+1490   1        else
+1491   1        {
+1492   2          if(g_State_Work == C_WorkState_Water)
+1493   2          {//制水
+1494   3            s_u8FIRMTx2Buf[16] = CURSTA_WATER;
+1495   3          }
+1496   2          else
+1497   2          {
+1498   3            s_u8FIRMTx2Buf[16] = CURSTA_IDLE;
+1499   3          }
+1500   2        }
+1501   1        s_u8FIRMTx2Buf[17] = 0;
+1502   1        s_u8FIRMTx2Buf[18] = 0;
+1503   1        s_u8FIRMTx2Buf[19] = 0;
+1504   1        /*数据长度+*/
+1505   1        s_TxFirmLen += 6;
+1506   1        
+1507   1        /*CF剩余寿命%*/
+1508   1        s_u8FIRMTx2Buf[20] = WIFITAG_CFLIFE;
+1509   1        s_u8FIRMTx2Buf[21] = 4;
+1510   1        s_u8FIRMTx2Buf[22] = g_F1_Percent;
+1511   1        s_u8FIRMTx2Buf[23] = 0;
+1512   1        s_u8FIRMTx2Buf[24] = 0;
+1513   1        s_u8FIRMTx2Buf[25] = 0;
+1514   1        /*数据长度+*/
+1515   1        s_TxFirmLen += 6;   
+1516   1      
+1517   1        /*RO剩余寿命%*/
+1518   1        s_u8FIRMTx2Buf[26] = WIFITAG_ROLIFE;
+1519   1        s_u8FIRMTx2Buf[27] = 4;
+1520   1        s_u8FIRMTx2Buf[28] = g_F2_Percent;
+1521   1        s_u8FIRMTx2Buf[29] = 0;
+1522   1        s_u8FIRMTx2Buf[30] = 0;
+1523   1        s_u8FIRMTx2Buf[31] = 0;
+1524   1        /*数据长度+*/
+1525   1        s_TxFirmLen += 6;
+1526   1        
+1527   1        /*冲洗状态*/
+1528   1        s_u8FIRMTx2Buf[32] = WIFITAG_FLASHSTA;
+1529   1        s_u8FIRMTx2Buf[33] = 4;
+1530   1        if(g_WifiFlash_Sta>1)
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 26  
+
+1531   1        s_u8FIRMTx2Buf[34] = g_WifiFlash_Sta;
+1532   1        else
+1533   1        s_u8FIRMTx2Buf[34] = 1; 
+1534   1        s_u8FIRMTx2Buf[35] = 0;
+1535   1        s_u8FIRMTx2Buf[36] = 0;
+1536   1        s_u8FIRMTx2Buf[37] = 0;
+1537   1        /*数据长度+*/
+1538   1        s_TxFirmLen += 6; 
+1539   1      
+1540   1      //  /*故障状态*/
+1541   1      //  s_u8FIRMTx2Buf[38] = WIFITAG_ERRSTA;
+1542   1      //  s_u8FIRMTx2Buf[39] = 4;
+1543   1      //  s_u8FIRMTx2Buf[40] = 0;
+1544   1      //  s_u8FIRMTx2Buf[41] = 0;
+1545   1      //  s_u8FIRMTx2Buf[42] = 0;
+1546   1      //  s_u8FIRMTx2Buf[43] = 0;
+1547   1      //  /*数据长度+*/
+1548   1      //  s_TxFirmLen += 6;
+1549   1      
+1550   1        /*RO滤芯更换提醒*/
+1551   1        s_u8FIRMTx2Buf[38] = WIFITAG_ROWARN;
+1552   1        s_u8FIRMTx2Buf[39] = 4;
+1553   1        s_u8FIRMTx2Buf[40] = g_F2.state;
+1554   1        s_u8FIRMTx2Buf[41] = 0;
+1555   1        s_u8FIRMTx2Buf[42] = 0;
+1556   1        s_u8FIRMTx2Buf[43] = 0;
+1557   1        /*数据长度+*/
+1558   1        s_TxFirmLen += 6;
+1559   1      
+1560   1        /*RO滤芯复位*/
+1561   1        s_u8FIRMTx2Buf[44] = WIFITAG_RORESET;
+1562   1        s_u8FIRMTx2Buf[45] = 4;
+1563   1        if (g_WIFIAPI_f.bits.b_WifiF2RST_U)
+1564   1        {//上报复位
+1565   2          s_u8FIRMTx2Buf[46] = 0x01;
+1566   2          g_WIFIAPI_f.bits.b_WifiF2RST_U = 0;
+1567   2        }
+1568   1        else
+1569   1        {
+1570   2          s_u8FIRMTx2Buf[46] = 0x00;
+1571   2        }   
+1572   1        s_u8FIRMTx2Buf[47] = 0;
+1573   1        s_u8FIRMTx2Buf[48] = 0;
+1574   1        s_u8FIRMTx2Buf[49] = 0;
+1575   1        /*数据长度+*/
+1576   1        s_TxFirmLen += 6;   
+1577   1      
+1578   1        /*一键冲洗*/
+1579   1        s_u8FIRMTx2Buf[50] = WIFITAG_HANDCLR;
+1580   1        s_u8FIRMTx2Buf[51] = 4;
+1581   1        if(g_WIFIUse_flag.bits.b_keyclr_app_f == 0)
+1582   1        s_u8FIRMTx2Buf[52] = 0;
+1583   1        else if(g_WIFIUse_flag.bits.b_keyclr_app_f==1)
+1584   1        s_u8FIRMTx2Buf[52] = 1;
+1585   1        s_u8FIRMTx2Buf[53] = 0;
+1586   1        s_u8FIRMTx2Buf[54] = 0;
+1587   1        s_u8FIRMTx2Buf[55] = 0;
+1588   1        /*数据长度+*/
+1589   1        s_TxFirmLen += 6; 
+1590   1        
+1591   1        /*CF滤芯复位*/
+1592   1        s_u8FIRMTx2Buf[56] = WIFITAG_CFRESET;
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 27  
+
+1593   1        s_u8FIRMTx2Buf[57] = 4;
+1594   1        if (g_WIFIAPI_f.bits.b_WifiF1RST_U)
+1595   1        {//上报复位
+1596   2          s_u8FIRMTx2Buf[58] = 0x01;
+1597   2          g_WIFIAPI_f.bits.b_WifiF1RST_U = 0;
+1598   2        } 
+1599   1        else
+1600   1        {
+1601   2          s_u8FIRMTx2Buf[58] = 0x00;
+1602   2        }
+1603   1        s_u8FIRMTx2Buf[59] = 0;
+1604   1        s_u8FIRMTx2Buf[60] = 0;
+1605   1        s_u8FIRMTx2Buf[61] = 0;
+1606   1        /*数据长度+*/
+1607   1        s_TxFirmLen += 6;
+1608   1        
+1609   1        /*CF滤芯更换提醒*/
+1610   1        s_u8FIRMTx2Buf[62] = WIFITAG_CFWARN;
+1611   1        s_u8FIRMTx2Buf[63] = 4;
+1612   1        s_u8FIRMTx2Buf[64] = g_F1.state;
+1613   1        s_u8FIRMTx2Buf[65] = 0;
+1614   1        s_u8FIRMTx2Buf[66] = 0;
+1615   1        s_u8FIRMTx2Buf[67] = 0;
+1616   1        /*数据长度+*/
+1617   1        s_TxFirmLen += 6;
+1618   1        
+1619   1        /*断水（超时）保护*/
+1620   1        s_u8FIRMTx2Buf[68] = WIFITAG_WATBREAK;
+1621   1        s_u8FIRMTx2Buf[69] = 1;
+1622   1        if((g_KeyType&SHIELDPROTECT_OK)==SHIELDPROTECT_OK)
+1623   1        s_u8FIRMTx2Buf[70] = 0;
+1624   1        else
+1625   1        s_u8FIRMTx2Buf[70] = 1;
+1626   1        /*数据长度+*/
+1627   1        s_TxFirmLen += 3; 
+1628   1      
+1629   1        /*简易鲜活水开关*/
+1630   1        s_u8FIRMTx2Buf[71] = WIFITAG_NOUSESW;
+1631   1        s_u8FIRMTx2Buf[72] = 1;
+1632   1        if((g_KeyType&SHIELDNOUSERCLR_OK)==SHIELDNOUSERCLR_OK)
+1633   1        s_u8FIRMTx2Buf[73] = 0;
+1634   1        else
+1635   1        s_u8FIRMTx2Buf[73] = 1;
+1636   1        /*数据长度+*/
+1637   1        s_TxFirmLen += 3;
+1638   1        
+1639   1        /*鲜活水开关*/
+1640   1        s_u8FIRMTx2Buf[74] = WIFITAG_HOLYSW;
+1641   1        s_u8FIRMTx2Buf[75] = 1;
+1642   1        if((g_KeyType&SHIELDHOLYCLR_OK)==SHIELDHOLYCLR_OK)
+1643   1        s_u8FIRMTx2Buf[76] = 0;
+1644   1        else
+1645   1        s_u8FIRMTx2Buf[76] = 1;
+1646   1        /*数据长度+*/
+1647   1        s_TxFirmLen += 3;
+1648   1          
+1649   1        
+1650   1        s_u8FIRMTx2Buf[s_TxFirmLen-2] = wifi_crc8(&s_u8FIRMTx2Buf[2],(s_TxFirmLen - FRAMFORMAT_LEN));//9.校验
+1651   1        s_TX_Length = s_TxFirmLen;
+1652   1        TxSwitchCode_DealFun(); //转码
+1653   1        s_u8FIRMTx2Buf[s_TX_Length-1] = FRAME_EOP;//10.尾码
+1654   1        Uart2_Send_EnFun();   
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 28  
+
+1655   1      }
+1656          
+1657          /*TxSwitchCode_DealFun 
+1658          *@description:发送数据换码处理函数，发送数据遇到FF，FE,FD换码
+1659          *@param:none      
+1660          *@param:none
+1661          *@return:返回校验值
+1662          */
+1663          void TxSwitchCode_DealFun(void)
+1664          {
+1665   1      //  Int_UartBuff1.bytes.high = s_u8FIRMTx2Buf[1];
+1666   1      //  Int_UartBuff1.bytes.low = s_u8FIRMTx2Buf[2];
+1667   1        s_wifibuf5 =s_TX_Length;
+1668   1        s_u8Tx2Buf[0] = FRAME_SOP;
+1669   1        s_wifibuf7 = 1;
+1670   1        for (s_wifibuf6 = 1;s_wifibuf6< (s_wifibuf5 - 1);s_wifibuf6++)
+1671   1        {
+1672   2          switch(s_u8FIRMTx2Buf[s_wifibuf6])
+1673   2          {
+1674   3            case 0xC0:
+1675   3              /*数据是0xFF*/
+1676   3              s_u8Tx2Buf[s_wifibuf7++] = 0xDB;
+1677   3              s_u8Tx2Buf[s_wifibuf7++] = 0xDC;
+1678   3              s_TX_Length++;
+1679   3              break;
+1680   3            case 0xDB:
+1681   3              /*数据是0xFE*/
+1682   3              s_u8Tx2Buf[s_wifibuf7++] = 0xDB;
+1683   3              s_u8Tx2Buf[s_wifibuf7++] = 0xDD;
+1684   3               s_TX_Length++;
+1685   3              break;
+1686   3            case 0xD0:
+1687   3              /*数据是0xFD*/
+1688   3              s_u8Tx2Buf[s_wifibuf7++] = 0xDB;
+1689   3              s_u8Tx2Buf[s_wifibuf7++] = 0xDE;
+1690   3              s_TX_Length++;
+1691   3              break;
+1692   3            default :
+1693   3              s_u8Tx2Buf[s_wifibuf7++] = s_u8FIRMTx2Buf[s_wifibuf6];
+1694   3              break;
+1695   3          }
+1696   2        }
+1697   1        s_u8Tx2Buf[s_wifibuf7] = FRAME_EOP;   
+1698   1      } 
+1699          
+1700          /*RxDecode_DealFun 
+1701          *@description:接收数据的转码处理，发送数据遇到FF，FE,FD换码
+1702          *@param:none      
+1703          *@param:none
+1704          *@return:返回校验值
+1705          */
+1706          void RxDecode_DealFun(void)
+1707          {
+1708   1        s_u8Rx2Buf[0] = FRAME_SOP;
+1709   1        s_wifibuf7 = 1;
+1710   1        for(s_wifibuf6 = 1;s_wifibuf6< (s_Rx2data_len - 1);s_wifibuf6++)
+1711   1        {
+1712   2          switch(s_u8FIRMRx2Buf[s_wifibuf6])
+1713   2          {
+1714   3            case 0xDB:
+1715   3              /*数据是0xFF*/
+1716   3              if (s_u8FIRMRx2Buf[s_wifibuf6 + 1] == 0xDC)
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 29  
+
+1717   3              {//下一个数据是0xFD
+1718   4                s_wifibuf6++;       //有转码跳过一个数据
+1719   4                s_u8Rx2Buf[s_wifibuf7++] = 0xC0;
+1720   4              }
+1721   3              else if(s_u8FIRMRx2Buf[s_wifibuf6 + 1] == 0xDD)
+1722   3              {
+1723   4                s_wifibuf6++;       //有转码跳过一个数据
+1724   4                s_u8Rx2Buf[s_wifibuf7++] = 0xDB;
+1725   4              }
+1726   3              else if(s_u8FIRMRx2Buf[s_wifibuf6 + 1] == 0xDE)
+1727   3              {
+1728   4                s_wifibuf6++;       //有转码跳过一个数据
+1729   4                s_u8Rx2Buf[s_wifibuf7++] = 0xD0;
+1730   4              }
+1731   3              else
+1732   3              {//不需要转码的数据
+1733   4                s_u8Rx2Buf[s_wifibuf7++] = s_u8FIRMRx2Buf[s_wifibuf6];
+1734   4              }
+1735   3              break;
+1736   3            default :   //不需要转码的数据
+1737   3              s_u8Rx2Buf[s_wifibuf7++] = s_u8FIRMRx2Buf[s_wifibuf6];
+1738   3              break;
+1739   3          }
+1740   2        }
+1741   1        s_Rx2Order = 0;
+1742   1        s_Rx2data_len = 0;
+1743   1        /*最后一帧*/
+1744   1        s_u8Rx2Buf[s_wifibuf7] = FRAME_EOP;
+1745   1        /*赋值解码后的接收数据长度*/
+1746   1        s_RxFirmLen = s_wifibuf7 +1;
+1747   1      }
+1748          
+1749          /*wifi_crc8 
+1750          *@description:校验码计算
+1751          *@param:none      
+1752          *@param:none
+1753          *@return:返回校验值
+1754          */
+1755          uint8_t wifi_crc8(uint8_t *p,uint8_t counter)
+1756          {
+1757   1          s_crc8_cksum = 0;
+1758   1      
+1759   1          for (; counter > 0; counter--) {
+1760   2              s_crc8_cksum = CRC8_Table[s_crc8_cksum ^ *p]; //查表得到CRC码
+1761   2              p++;
+1762   2          }
+1763   1          return s_crc8_cksum;
+1764   1      }
+1765          
+1766          /*Uart2_Send_EN 
+1767          *@description:串口2发送数据使能
+1768          *@param:none      
+1769          *@param:none
+1770          *@return:返回校验值
+1771          */
+1772          void Uart2_Send_EnFun(void)
+1773          {
+1774   1        WIF_UART = s_u8Tx2Buf[0];
+1775   1        s_Tx2Order = 1;
+1776   1        WIF_UART_TXISR_EN;
+1777   1      }
+1778          
+C51 COMPILER V9.54   JDJZ_PROTOCOL                                                         08/01/2024 11:26:14 PAGE 30  
+
+1779          /**
+1780          *@ Description:发送中断调用该函数
+1781          * @param req - none
+1782          * @param ind - none
+1783          * @return none
+1784          */
+1785          void WIFI_TX_Isr_callback(void)
+1786          {
+1787   1          if(s_Tx2Order >= s_TX_Length)
+1788   1          {
+1789   2              WIF_UART_TXISR_DIS;       
+1790   2          }
+1791   1          else
+1792   1          {
+1793   2            WIF_UART = s_u8Tx2Buf[s_Tx2Order++];
+1794   2          } 
+1795   1      }
+1796          /**
+1797          *@ Description:接收中断调用该函数
+1798          * @param req - none
+1799          * @param ind - none
+1800          * @return none
+1801          */
+1802          void WIFI_RX_Isr_callback(uint8_t rx_data)
+1803          { 
+1804   1          if(tail>=head||(tail<head  && tail< headre[cxcount]))
+1805   1            ADDQ(RX_ISR_BUF,head,&tail,rx_data,L_RX_LENGTH);//只接收进队列 
+1806   1          else
+1807   1          {//防异常恢复
+1808   2            head = tail;
+1809   2            cxcount = 0;
+1810   2            recount = 0;
+1811   2            headre[cxcount] = head;
+1812   2          }
+1813   1      }
+1814          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   6432    ----
+   CONSTANT SIZE    =    501    ----
+   XDATA SIZE       =    837    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----       7
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =      2    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

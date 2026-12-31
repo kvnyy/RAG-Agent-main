@@ -1,0 +1,1 @@
+# MCU-KD 论文数据集工作区`r`n`r`n01_Core_Woniu：论文主数据集。`r`n02_Extended_CRN5270：净水机跨项目泛化集。`r`n03_Extended_TL2821：空气净化器跨产品泛化集。`r`n90_Excluded_Manifest：默认排除项说明。`r`n`r`n原始项目文件未移动、未删除。AI生成代码单独放在 Candidate_AI，不作为真实实现的默认金标准。

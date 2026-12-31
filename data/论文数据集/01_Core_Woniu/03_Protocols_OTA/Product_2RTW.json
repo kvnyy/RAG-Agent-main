@@ -1,0 +1,23 @@
+{
+   "acKey":"574726622A35272940444324622E3A4406154219D07B88E6FE2E990912C33F1B5D8AA2877EEB4FD54EAF09A497956BF7",
+   "accessType":"HARD",
+   "brand":"开能",
+   "brandEn":"Canature",
+   "desc":"firmwareVer：固件软件版本号； softwareVer：SDK版本号； hardwareVer：设备硬件版本号",
+   "deviceModel":"CR-400X2",
+   "deviceName":"开能牌CR-400X2型反渗透净水机",
+   "deviceTypeId":"02D",
+   "deviceTypeName":"净水器",
+   "deviceTypeNameEn":"Water Purifier",
+   "firmwareVer":null,
+   "hardwareVer":null,
+   "manufacturerId":"fsp",
+   "manufacturerName":"开能健康科技集团股份有限公司",
+   "manufacturerNameEn":"CN",
+   "os":"OpenHarmony",
+   "osVersion":"5.1.0",
+   "prodId":"2RTW",
+   "prodKey":"1137db51c86b43798b82ca547189c2b9",
+   "productSeries":"",
+   "softwareVer":null
+}

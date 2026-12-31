@@ -1,0 +1,64 @@
+C51 COMPILER V9.54   DRV_VALVE                                                             08/01/2024 11:26:15 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DRV_VALVE
+OBJECT MODULE PLACED IN .\Objects\drv_valve.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\MCU_DRV\src\drv_valve.c OMF2 OPTIMIZE(8,SPEED) BROWSE INCDIR(..\Libra
+                    -ries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries\Peripherals\inc;..\Librar
+                    -ies\Peripherals\src;..\User) DEBUG PRINT(.\Listings\drv_valve.lst) TABS(2) OBJECT(.\Objects\drv_valve.obj)
+
+line level    source
+
+   1          /*************************************************
+   2          Copyright: chipsun 2020
+   3          File name: bump_io.c
+   4          Author: 
+   5          Version: V00
+   6          Description:RO泵和阀IO口的初始化
+   7          
+   8          Others:
+   9          Log:20200611 初版
+  10          *************************************************/
+  11          /*include----------------------------------------*/
+  12          #include "..\MCU_DRV\inc\drv_valve.h"
+  13          
+  14          /*define----------------------------------------------------*/
+  15          /*电磁阀*/
+  16          #define VALVE_PB_PIN  (P_PURE_VALVE_BIT|P_CLEAN_VALVE_BIT|P_VALVE_BUMP_BIT) 
+  17          #define VALVE_PA_PIN  (P_VALVE_GAR_BIT|P_VALVE_WAST_BIT)
+  18          /*function---------------------------------------*/
+  19          
+  20          /*Private function------------------------------*/
+  21          /**
+  22          *@ Description:进水阀和泵的IO口初始化
+  23          * @param req - none
+  24          * @param ind - none
+  25          * @return none
+  26          */
+  27          void bump_io_init(void)
+  28          {
+  29   1        DATAB &= ~VALVE_PB_PIN; //PB.预赋值.0xff 
+  30   1        TRISB &= ~VALVE_PB_PIN; //GPIO->out (0-out,1-in)
+  31   1        
+  32   1        DATAA &= ~VALVE_PA_PIN; //PA.预赋值.0xff 
+  33   1        TRISA &= ~VALVE_PA_PIN; //GPIO->out (0-out,1-in)  
+  34   1      }
+  35          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     13    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

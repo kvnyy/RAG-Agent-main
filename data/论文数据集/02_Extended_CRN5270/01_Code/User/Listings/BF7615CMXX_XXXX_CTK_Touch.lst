@@ -1,0 +1,1098 @@
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE BF7615CMXX_XXXX_CTK_TOUCH
+OBJECT MODULE PLACED IN .\Objects\BF7615CMXX_XXXX_CTK_Touch.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_CTK_Touch.c OMF2 OPTIMIZE(8
+                    -,SPEED) BROWSE INCDIR(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libra
+                    -ries\Peripherals\inc;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\BF7615CMXX_XXXX_CTK_Touch.lst) TABS(2)
+                    - OBJECT(.\Objects\BF7615CMXX_XXXX_CTK_Touch.obj)
+
+line level    source
+
+   1          #include "Config.h"
+   2          
+   3          #if SNS_NUM
+   4          
+   5                                
+   6          unsigned char  xdata touch_left_count[SNS_NUM] = {0};
+   7          unsigned char  xdata over_p_noise_count[SNS_NUM] = {0};
+   8          unsigned char  xdata under_p_noise_count[SNS_NUM] = {0};
+   9          unsigned char  xdata over_n_noise_count[SNS_NUM] =  {0};
+  10          unsigned char  xdata under_n_noise_count[SNS_NUM] = {0};
+  11          unsigned char  xdata under_2n_noise_count[SNS_NUM] = {0};
+  12          unsigned char  xdata n_base_line_reno_count[SNS_NUM] = {0};
+  13          
+  14          unsigned char  xdata touch_confirm_count[SNS_NUM] = {0};
+  15          
+  16          
+  17          #if SNS_NUM
+  18          
+  19          
+  20            #pragma message "编译,CTK功能"
+*** MESSAGE C286 IN LINE 20 OF ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_CTK_Touch.c: 编译,CTK功能
+  21            uchar xdata Sns_Count = 0;
+  22          
+  23            unsigned long xdata muli_key_flag_l = 0;
+  24            unsigned long xdata muli_key_flag_h = 0;
+  25            
+  26            unsigned long xdata keys_flag_l = 0;  
+  27            unsigned long xdata keys_flag_h = 0;  
+  28            unsigned long xdata mode_flag_l = 0;
+  29            unsigned long xdata mode_flag_h = 0;  
+  30            
+  31            unsigned long xdata sensor_flag_l = 0;  
+  32            unsigned long xdata sensor_flag_h = 0;  
+  33            unsigned int  xdata long_key_clear_count = 0;   
+  34          
+  35            
+  36            unsigned char xdata multi_key_count = 0;
+  37            unsigned char xdata multi_key_reset_cnt = 0;
+  38            
+  39          
+  40            
+  41          
+  42            #if (RENOVATE_MODE == 1)
+                bit water_flow_flag = 0;  
+                unsigned int  xdata water_flow_left_count = 0;  
+                unsigned char xdata water_flow_key_count = 0; 
+                unsigned char xdata water_flow_key_reset_cnt = 0;
+                #endif
+  48            
+  49            #if UN_NORMAL_CHECK
+                    unsigned char xdata un_normal_count = 0;
+                    unsigned char xdata un_normal_recover_count = 0;
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 2   
+
+                    bit un_normal_flag = 0;
+                    unsigned long xdata adjust_flag = 0;
+                
+                
+                /**
+                * @fn void Rawdata_Un_Normal(uchar sns_num)
+                * @brief Rawdata异常判断,注：此函数不能识别所有异常情况
+                * @param sns_num：  通道索引
+                * @retval 无
+                */
+                void Rawdata_Un_Normal(uchar sns_num)
+                {
+                  if(un_normal_flag == 0)
+                  {
+                      if(raw_data[sns_num] >= (((unsigned long)(((unsigned long)0x0001)<<(((SNS_SCAN_CFG3>>4)&0x07) + 9)))*8
+             -/10))  
+                      {
+                          
+                          un_normal_count++;
+                          if(un_normal_count >= UN_NORMAL_MAX_COUNT)
+                          {
+                              un_normal_count = 0;
+                        
+                              if(un_normal_recover_count < UN_NORMAL_RECOVER_MAX_COUNT)//允许异常判断恢复un_normal_recover_max_c
+             -ount次
+                              {               
+                                  
+                                  EA = 0;                     //关总中断
+                                  adjust_done_flag = 0;
+                                  un_normal_recover_count++;
+                                  CTK_IE_SET;
+                                  CTK_ADDR_SET(sensor_open[0]);
+                                  CTK_START;
+                                  EA = 1;                     //开总中断
+              
+                              }
+                              
+                              
+                          }
+                          
+                      }
+                    
+                  } 
+              
+                }
+                #endif
+  96          #endif
+  97            
+  98            
+  99            /**
+ 100            * @fn void Base_Line_Init(void)
+ 101            * @brief 基线初始化
+ 102            * @param 无
+ 103            * @retval 无
+ 104            */
+ 105          
+ 106          void Base_Line_Init(void)
+ 107          {   
+ 108   1          unsigned char xdata i;
+ 109   1          for (i = 0; i < SNS_NUM; i++) 
+ 110   1          {
+ 111   2            #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 3   
+
+ 112   2                EA = 0;
+ 113   2                base_line[i] = raw_data[i];
+ 114   2                EA = 1;
+ 115   2            #endif
+ 116   2          } 
+ 117   1      }
+ 118            
+ 119          
+ 120          
+ 121          /**
+ 122          * @fn void CTK_SNS_Renovate(unsigned char addr,unsigned int fth)
+ 123          * @brief SNS基线更新
+ 124          * @param addr： SNS通道
+ 125          * @param fth：  手指阈值
+ 126          * @retval 无
+ 127          */
+ 128          void CTK_SNS_Renovate(unsigned char addr,unsigned int fth)
+ 129          {
+ 130   1        uchar i = 0;
+ 131   1        long differ = 0;
+ 132   1        long differ_mode1 = 0;
+ 133   1        long fth_tem = 0;
+ 134   1        fth_tem = fth;
+ 135   1        differ = (long)base_line[addr] - (long)raw_data[addr];
+ 136   1        
+ 137   1        #if (CS_SW == 1)
+                  if(cs_noise >= CS_NOISE)
+                  {
+                    fth_tem = (CS_FTH_RATE*fth_tem)/10;
+                  }
+                  if(sensor_open[addr] < 32)
+                  {
+                    if((keys_flag_l & ((ulong)0x01 << sensor_open[addr])))
+                    {
+                      fth_tem = (FTHD_HY_RATE*fth_tem)/10;
+                    }
+                  }
+                  else
+                  {
+                    if((keys_flag_h & ((ulong)0x01 << (sensor_open[addr]-32))))
+                    {
+                      fth_tem = (FTHD_HY_RATE*fth_tem)/10;
+                    }
+                  }
+              
+                #endif
+ 158   1        
+ 159   1        
+ 160   1        
+ 161   1        #if (RENOVATE_MODE == 1)
+                  //模式1
+                  
+                    if(water_flow_flag == 1)
+                    {
+                      if(sensor_open[addr] < 32)
+                      {
+                        if((mode_flag_l & (((unsigned long)0x01) << sensor_open[addr])))
+                        {
+                            fth_tem = (fth_tem*RENOVATE_MODE1_FTH_RATE/10);//模式1手指阈值  
+                        }
+                      }
+                      else
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 4   
+
+                      {
+                        if((mode_flag_h & (((unsigned long)0x01) << (sensor_open[addr]-32))))
+                        {
+                            fth_tem = (fth_tem*RENOVATE_MODE1_FTH_RATE/10);//模式1手指阈值  
+                        }
+                      }
+                    }
+                #endif
+ 182   1          if(sensor_open[addr] < 32)
+ 183   1          {
+ 184   2            if((keys_flag_l & ((ulong)0x01 << sensor_open[addr])))
+ 185   2            {
+ 186   3              fth_tem = (TK_RATE_HY*fth_tem)/10;
+ 187   3            }
+ 188   2          }
+ 189   1          else
+ 190   1          {
+ 191   2            if((keys_flag_h & ((ulong)0x01 << (sensor_open[addr]-32))))
+ 192   2            {
+ 193   3              fth_tem = (TK_RATE_HY*fth_tem)/10;
+ 194   3            }
+ 195   2          }
+ 196   1        
+ 197   1          #if (MULTI_KEY_MAX_COUNT != 0)
+                  if(differ >= 0)
+                  {
+                    if(differ >= (((int)fth)*RENOVATE_NTH_RATE/10))//多按键标志判断
+                    {
+                        if(sensor_open[addr] < 32)
+                        {
+                          muli_key_flag_l |= ((long)0x01 << sensor_open[addr]); 
+                        }
+                        else
+                        {
+                          muli_key_flag_h |= ((long)0x01 << (sensor_open[addr]-32));  
+                        }
+                    }
+                    else
+                    {
+                        if(sensor_open[addr] < 32)
+                        {
+                          muli_key_flag_l &= ~((long)0x01 << sensor_open[addr]);  
+                        }
+                        else
+                        {
+                          muli_key_flag_h &= ~((long)0x01 << (sensor_open[addr]-32)); 
+                        } 
+                    }
+                  }
+                  else
+                  {
+                      if(sensor_open[addr] < 32)
+                      {
+                        muli_key_flag_l &= ~((long)0x01 << sensor_open[addr]);  
+                      }
+                      else
+                      {
+                        muli_key_flag_h &= ~((long)0x01 << (sensor_open[addr]-32)); 
+                      }   
+                  }
+                  #endif
+ 235   1          
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 5   
+
+ 236   1          #if (RENOVATE_MODE == 1)
+                  //模式1
+                  differ_mode1 = (long)n_base_line[addr] - (long)base_line[addr];
+              
+                  if(differ_mode1 >= 0)//模式1differ判断
+                  {
+                    if(differ_mode1 >= (((int)fth)*WATER_FLOW_RATE/10))//模式1标志判断
+                    {
+                        if(sensor_open[addr] < 32)
+                        {
+                          mode_flag_l |= ((long)0x01 << sensor_open[addr]); 
+                        }
+                        else
+                        {
+                          mode_flag_h |= ((long)0x01 << (sensor_open[addr]-32));  
+                        }
+                        n_base_line_reno_count[addr] = 0;
+                    }
+                    else
+                    {
+                        n_base_line_reno_count[addr]++;
+                        if(n_base_line_reno_count[addr] >= N_BASE_LINE_RENO_MAX_COUNT)
+                        {
+                            n_base_line[addr] -= differ_mode1/10;
+                            n_base_line_reno_count[addr] = 0;
+                          
+                            if(sensor_open[addr] < 32)
+                            {
+                              if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                              {
+                                mode_flag_l &= ~((long)0x01 << sensor_open[addr]);
+                              }           
+                            }
+                            else
+                            {
+                              if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<< (sensor_open[addr]-32)))
+                              {
+                                mode_flag_h &= ~((long)0x01 << (sensor_open[addr]-32));
+                              }
+                            }
+                        }
+                    }
+                  }
+                  else
+                  {
+                      if(sensor_open[addr] < 32)
+                      {
+                        if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                        {
+                      
+                          n_base_line[addr] -= differ_mode1/10;
+                          
+                        }
+                      }
+                      else
+                      {
+                        if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+                        {
+                      
+                          n_base_line[addr] -= differ_mode1/10;
+                          
+                        }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 6   
+
+                      }
+              
+                      if(sensor_open[addr] <32)
+                      {
+                        mode_flag_l &= ~((long)0x01 << sensor_open[addr]);
+                      }
+                      else
+                      {
+                        mode_flag_h &= ~((long)0x01 << (sensor_open[addr]-32));
+                      }
+                  }
+              
+                  water_flow_key_count = 0;
+                  for(i = 0; i < SNS_NUM;i++)//模式1多按键判断
+                  {
+                    if(sensor_open[i] < 32)
+                    {
+                      if((mode_flag_l & (((unsigned long)0x01) << sensor_open[i])))
+                      {
+                        water_flow_key_count++;//模式1溢水计数
+                      }
+                    }
+                    else
+                    {
+                      if((mode_flag_h & (((unsigned long)0x01) << (sensor_open[i]-32))))
+                      {
+                        water_flow_key_count++;//模式1溢水计数
+                      }
+                    }
+                  }
+                
+                  if(water_flow_key_count > WATER_FLOW_MAX_COUNT)//模式1溢水判断
+                  {
+                      
+                      water_flow_key_count = 0;
+                      water_flow_key_reset_cnt++;
+                      if(water_flow_key_reset_cnt >= WATER_FLOW_RST_COUNT)
+                      {
+                        water_flow_key_reset_cnt = 0;   
+                        if(water_flow_flag == 0)
+                        {
+                          Base_Line_Init();
+                          water_flow_flag = 1;
+                          
+                        }
+                      }
+                  }
+                  else
+                  {
+                    if(water_flow_flag == 1)//模式1溢水标志判断计数清除
+                    {
+                        water_flow_left_count++;
+                        if(water_flow_left_count >= WATER_FLOW_LEFT_MAX_COUNT)
+                        {
+                          water_flow_flag = 0;
+                          water_flow_left_count = 0;
+                        }
+                    }
+                    else
+                    {
+                      water_flow_left_count = 0;
+                    }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 7   
+
+                  }
+                #endif
+ 362   1      
+ 363   1        if(differ >= 0)//differ大于0情况
+ 364   1        {
+ 365   2          #if (RENOVATE_MODE == 1)
+                    //模式1
+                    if(sensor_open[addr] < 32)
+                    {
+                      if((mode_flag_l & (((unsigned long)0x01) << sensor_open[addr])))
+                      {
+                          fth_tem = (fth_tem*RENOVATE_MODE1_FTH_RATE/10);//模式1手指阈值  
+                      }
+                    }
+                    else
+                    {
+                      if((mode_flag_h & (((unsigned long)0x01) << (sensor_open[addr]-32))))
+                      {
+                          fth_tem = (fth_tem*RENOVATE_MODE1_FTH_RATE/10);//模式1手指阈值  
+                      }
+                    }
+                  #endif
+ 382   2            
+ 383   2          if(differ >= (fth_tem*RENOVATE_FTH_RATE/10))
+ 384   2          {
+ 385   3              //不作基线更新
+ 386   3          }
+ 387   2          else if(differ >= (((int)fth)*RENOVATE_NTH_RATE/10))//>=p_noise基线更新
+ 388   2          {
+ 389   3              #if(RENOVATE_MODE == 0)//模式0基线更新
+ 390   3              
+ 391   3                  over_p_noise_count[addr]++;
+ 392   3                  
+ 393   3                  under_p_noise_count[addr] = 0;
+ 394   3                  over_n_noise_count[addr] = 0;
+ 395   3                  under_n_noise_count[addr] = 0;
+ 396   3                  under_2n_noise_count[addr] = 0;
+ 397   3                  if(over_p_noise_count[addr] >= OVER_P_NOISE_MAX_COUNT)
+ 398   3                  {
+ 399   4                    over_p_noise_count[addr] = 0;
+ 400   4                    
+ 401   4                    #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+ 402   4                    if(sensor_open[addr] < 32)
+ 403   4                    {
+ 404   5                      if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+ 405   5                      {
+ 406   6                        if(base_line[addr] >= (((int)fth)*RENOVATE_NTH_RATE/10/5))
+ 407   6                        {
+ 408   7                          base_line[addr] -= differ/5;
+ 409   7                        }
+ 410   6                      }
+ 411   5                    }
+ 412   4                    else
+ 413   4                    {
+ 414   5                      if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+ 415   5                      {
+ 416   6                        if(base_line[addr] >= (((int)fth)*RENOVATE_NTH_RATE/10/5))
+ 417   6                        {
+ 418   7                
+ 419   7                          base_line[addr] -= differ/5;
+ 420   7                          
+ 421   7                        }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 8   
+
+ 422   6                      }
+ 423   5                    }
+ 424   4                    #endif
+ 425   4      
+ 426   4                  }
+ 427   3              
+ 428   3              #endif
+ 429   3                  
+ 430   3              #if(RENOVATE_MODE == 1)//模式1基线更新
+                      
+                          over_p_noise_count[addr]++;
+                          
+                          under_p_noise_count[addr] = 0;
+                          over_n_noise_count[addr] = 0;
+                          under_n_noise_count[addr] = 0;
+                          under_2n_noise_count[addr] = 0;
+                          if(over_p_noise_count[addr] >= OVER_P_NOISE_MAX_COUNT)
+                          {
+                            over_p_noise_count[addr] = 0;
+                            #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+                            if(sensor_open[addr] < 32)
+                            {
+                              if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                              {
+                                if(base_line[addr] >= (((int)fth)*RENOVATE_NTH_RATE/10/5))
+                                {
+                        
+                                  base_line[addr] -= differ/5;
+                                  
+                                }
+                              }
+                            }
+                            else
+                            {
+                              if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+                              {
+                                if(base_line[addr] >= (((int)fth)*RENOVATE_NTH_RATE/10/5))
+                                {
+                        
+                                  base_line[addr] -= differ/5;
+                                  
+                                }
+                              }
+                            }
+                            #endif
+                          }
+                      
+                      #endif
+ 470   3                  
+ 471   3              
+ 472   3          }
+ 473   2          else//differ<=p_noise基线更新
+ 474   2          {
+ 475   3              #if(RENOVATE_MODE == 0)//模式0基线更新
+ 476   3              
+ 477   3                  over_p_noise_count[addr] = 0;
+ 478   3                  under_p_noise_count[addr]++;
+ 479   3                  over_n_noise_count[addr] = 0;
+ 480   3                  under_n_noise_count[addr] = 0;
+ 481   3                  under_2n_noise_count[addr] = 0;
+ 482   3                  if(under_p_noise_count[addr] >= UNDER_P_NOISE_MAX_COUNT)
+ 483   3                  {
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 9   
+
+ 484   4                    under_p_noise_count[addr] = 0;
+ 485   4                    
+ 486   4                    #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+ 487   4                    if(sensor_open[addr] < 32)
+ 488   4                    {
+ 489   5                      if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+ 490   5                      {
+ 491   6                        base_line[addr] = raw_data[addr];
+ 492   6                      }
+ 493   5                    }
+ 494   4                    else
+ 495   4                    {
+ 496   5                      if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+ 497   5                      {
+ 498   6                        base_line[addr] = raw_data[addr];
+ 499   6                      }
+ 500   5                    }
+ 501   4                    #endif
+ 502   4                    
+ 503   4                  }
+ 504   3              
+ 505   3              #endif
+ 506   3              #if (RENOVATE_MODE == 1)
+                      //模式1基线更新
+                      
+                          over_p_noise_count[addr] = 0;
+                          under_p_noise_count[addr]++;
+                          over_n_noise_count[addr] = 0;
+                          under_n_noise_count[addr] = 0;
+                          under_2n_noise_count[addr] = 0;
+                          if(under_p_noise_count[addr] >= UNDER_P_NOISE_MAX_COUNT)
+                          {
+                            under_p_noise_count[addr] = 0;
+                            if(sensor_open[addr] < 32)
+                            {
+                              if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                              {
+                                base_line[addr] = raw_data[addr];
+                              }
+                            }
+                            else
+                            {
+                              if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+                              {
+                                base_line[addr] = raw_data[addr];
+              
+                              }
+                            }
+                          }
+                      
+                      #endif
+ 535   3          }
+ 536   2        }
+ 537   1        else//differ<0的情况
+ 538   1        {
+ 539   2          
+ 540   2          if(differ >= (-(((int)fth)*RENOVATE_NTH_RATE/10)))//>= n_poise情况
+ 541   2          {
+ 542   3              #if(RENOVATE_MODE == 0)//模式0基线更新
+ 543   3                over_p_noise_count[addr] = 0;
+ 544   3                under_p_noise_count[addr] = 0;
+ 545   3                over_n_noise_count[addr]++;
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 10  
+
+ 546   3                under_n_noise_count[addr] = 0;
+ 547   3                under_2n_noise_count[addr] = 0;
+ 548   3                if(over_n_noise_count[addr] >= OVER_N_NOISE_MAX_COUNT)
+ 549   3                {
+ 550   4                  over_n_noise_count[addr] = 0;
+ 551   4                  
+ 552   4                  #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+ 553   4                  if(sensor_open[addr] < 32)
+ 554   4                  {
+ 555   5                    if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+ 556   5                    {
+ 557   6                      base_line[addr] = raw_data[addr];
+ 558   6                    }
+ 559   5                  }
+ 560   4                  else
+ 561   4                  {
+ 562   5                    if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+ 563   5                    {
+ 564   6                      base_line[addr] = raw_data[addr];
+ 565   6                    }
+ 566   5                  }
+ 567   4                  #endif
+ 568   4            
+ 569   4                }
+ 570   3            
+ 571   3              #endif
+ 572   3                
+ 573   3              #if (RENOVATE_MODE == 1)
+                      //模式1基线更新
+                      
+                        over_p_noise_count[addr] = 0;
+                        under_p_noise_count[addr] = 0;
+                        over_n_noise_count[addr]++;
+                        under_n_noise_count[addr] = 0;
+                        if(over_n_noise_count[addr] >= OVER_N_NOISE_MAX_COUNT)
+                        {
+                          over_n_noise_count[addr] = 0;
+                          if(sensor_open[addr] < 32)
+                          {
+                            if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                            {
+                              base_line[addr] = raw_data[addr];
+                            }
+                          }
+                          else
+                          {
+                            if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+                            {
+                              base_line[addr] = raw_data[addr];
+              
+                            }
+                          }
+                        }
+                      
+                      #endif
+ 601   3          }
+ 602   2          else if((differ >= -(UNDER_N*((int)fth)*RENOVATE_FTH_RATE/10)))
+ 603   2          {
+ 604   3                #if(RENOVATE_MODE == 0)//模式0基线更新
+ 605   3                  over_p_noise_count[addr] = 0;
+ 606   3                  under_p_noise_count[addr] = 0;
+ 607   3                  over_n_noise_count[addr] = 0;
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 11  
+
+ 608   3                  under_n_noise_count[addr]++;
+ 609   3                  under_2n_noise_count[addr] = 0;
+ 610   3              
+ 611   3                  if(under_n_noise_count[addr] >= UNDER_N_NOISE_MAX_COUNT)
+ 612   3                  {
+ 613   4                    under_n_noise_count[addr] = 0;
+ 614   4                    
+ 615   4                    
+ 616   4                    #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+ 617   4                    if(sensor_open[addr] < 32)
+ 618   4                    {
+ 619   5                      if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+ 620   5                      {
+ 621   6                        base_line[addr] -= differ/2;            
+ 622   6                      }
+ 623   5                    }
+ 624   4                    else
+ 625   4                    {
+ 626   5                      if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+ 627   5                      {
+ 628   6                        base_line[addr] -= differ/2;            
+ 629   6                      }
+ 630   5                    }
+ 631   4                    #endif          
+ 632   4                  
+ 633   4                  }
+ 634   3              #endif
+ 635   3                
+ 636   3              #if(RENOVATE_MODE == 1)//模式1基线更新
+                          over_p_noise_count[addr] = 0;
+                          under_p_noise_count[addr] = 0;
+                          over_n_noise_count[addr] = 0;
+                          under_n_noise_count[addr]++;
+                          under_2n_noise_count[addr] = 0;
+                      
+                          if(under_n_noise_count[addr] >= UNDER_N_NOISE_MAX_COUNT)
+                          {
+                            under_n_noise_count[addr] = 0;
+                            #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+                            if(sensor_open[addr] < 32)
+                            {
+                              if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                              {
+                                  base_line[addr] -= differ/2;        
+                              }
+                            }
+                            else
+                            {
+                              if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+                              {
+                                  base_line[addr] -= differ/2;        
+                              }
+                            }
+                            #endif          
+                            
+                          }
+                      #endif
+ 665   3            }
+ 666   2            else
+ 667   2            {
+ 668   3                #if(RENOVATE_MODE == 0)//模式0基线更新
+ 669   3                over_p_noise_count[addr] = 0;
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 12  
+
+ 670   3                under_p_noise_count[addr] = 0;
+ 671   3                over_n_noise_count[addr] = 0;
+ 672   3                under_n_noise_count[addr] = 0;
+ 673   3                under_2n_noise_count[addr]++;     
+ 674   3                if(under_2n_noise_count[addr] >= UNDER_2N_NOISE_MAX_COUNT)
+ 675   3                {
+ 676   4                  under_2n_noise_count[addr] = 0;
+ 677   4                  
+ 678   4                  #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+ 679   4                    if(sensor_open[addr] < 32)
+ 680   4                    {
+ 681   5                      if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+ 682   5                      {
+ 683   6                        base_line[addr] -= differ/5;              
+ 684   6                      }
+ 685   5                    }
+ 686   4                    else
+ 687   4                    {
+ 688   5                      if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+ 689   5                      {
+ 690   6                        base_line[addr] -= differ/5;              
+ 691   6                      }
+ 692   5                    }
+ 693   4                  #endif
+ 694   4                  
+ 695   4                } 
+ 696   3                #endif
+ 697   3                
+ 698   3                #if(RENOVATE_MODE == 1)//模式1基线更新
+                        over_p_noise_count[addr] = 0;
+                        under_p_noise_count[addr] = 0;
+                        over_n_noise_count[addr] = 0;
+                        under_n_noise_count[addr] = 0;
+                        under_2n_noise_count[addr]++;     
+                        if(under_2n_noise_count[addr] >= UNDER_2N_NOISE_MAX_COUNT)
+                        {
+                          under_2n_noise_count[addr] = 0;
+                          
+                          #if (KEYS_RENOVATE_FLAG_L || KEYS_RENOVATE_FLAG_H)
+                            if(sensor_open[addr] < 32)
+                            {
+                              if(KEYS_RENOVATE_FLAG_L &(((unsigned long)0x01)<<sensor_open[addr]))
+                              {
+                                base_line[addr] -= differ/5;            
+                              }
+                            }
+                            else
+                            {
+                              if(KEYS_RENOVATE_FLAG_H &(((unsigned long)0x01)<<(sensor_open[addr]-32)))
+                              {
+                                base_line[addr] -= differ/5;            
+                              }
+                            }
+                          #endif
+                          
+                        } 
+                        #endif
+ 727   3            }
+ 728   2        }
+ 729   1        
+ 730   1        if(differ >= 0)
+ 731   1        {
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 13  
+
+ 732   2          #if(TK_EOT != 0)
+                  
+                  if(differ < (fth_tem*TK_EOT))//在消顶值以下
+                  {
+                    
+                    if(differ < (fth_tem*RENOVATE_FTH_RATE/10))//无按键
+                    {
+                      if(sensor_open[addr] < 32)
+                      {
+                        sensor_flag_l &= ~(((unsigned long)0x01) << sensor_open[addr]);
+                      }
+                      else
+                      {
+                        sensor_flag_h &= ~(((unsigned long)0x01) << (sensor_open[addr]-32));
+                      }
+                      touch_confirm_count[addr] = 0;
+                    }
+                    else//有按键
+                    {
+                        touch_left_count[addr] = 0;
+                        touch_confirm_count[addr]++;
+                    }
+                  }
+                  else//无按键
+                  {
+              
+                      if(sensor_open[addr] < 32)
+                      {
+                        sensor_flag_l &= ~(((unsigned long)0x01) << sensor_open[addr]);
+                      }
+                      else
+                      {
+                        sensor_flag_h &= ~(((unsigned long)0x01) << (sensor_open[addr]-32));
+                      }
+              
+                      touch_confirm_count[addr] = 0;
+                  }
+                  
+                  #else//无消顶判断
+ 771   2          
+ 772   2          if(differ < (fth_tem*RENOVATE_FTH_RATE/10))
+ 773   2          {
+ 774   3            
+ 775   3            if(sensor_open[addr] < 32)
+ 776   3            {
+ 777   4              sensor_flag_l &= ~(((unsigned long)0x01) << sensor_open[addr]);
+ 778   4            }
+ 779   3            else
+ 780   3            {
+ 781   4              sensor_flag_h &= ~(((unsigned long)0x01) << (sensor_open[addr]-32));
+ 782   4            }
+ 783   3            touch_confirm_count[addr] = 0;  
+ 784   3          }
+ 785   2          else
+ 786   2          {
+ 787   3              touch_confirm_count[addr]++;
+ 788   3          }
+ 789   2          
+ 790   2          #endif
+ 791   2        }//Differ<0
+ 792   1        else
+ 793   1        {
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 14  
+
+ 794   2          
+ 795   2            if(sensor_open[addr] < 32)
+ 796   2            {
+ 797   3              sensor_flag_l &= ~(((unsigned long)0x01) << sensor_open[addr]);
+ 798   3            }
+ 799   2            else
+ 800   2            {
+ 801   3              sensor_flag_h &= ~(((unsigned long)0x01) << (sensor_open[addr]-32));
+ 802   3            }
+ 803   2            
+ 804   2            touch_confirm_count[addr] = 0;
+ 805   2        }
+ 806   1      
+ 807   1      
+ 808   1        if(touch_confirm_count[addr] > TK_COMFIRM_COUNT)
+ 809   1        {
+ 810   2          if(sensor_open[addr] < 32)
+ 811   2          {
+ 812   3            keys_flag_l |= sensor_flag_l |= (((unsigned long)0x01) << sensor_open[addr]);
+ 813   3            touch_confirm_count[addr] = 0;
+ 814   3          }
+ 815   2          else
+ 816   2          {
+ 817   3            keys_flag_h |= sensor_flag_h |= (((unsigned long)0x01) << (sensor_open[addr]-32));
+ 818   3            touch_confirm_count[addr] = 0;
+ 819   3          }
+ 820   2        }
+ 821   1        else
+ 822   1        {
+ 823   2          
+ 824   2          
+ 825   2        }
+ 826   1      }
+ 827            
+ 828            
+ 829          
+ 830          
+ 831          /**
+ 832          * @fn void CTK_BF7615CMXX_XXXX_Get_KEYS_Touch(unsigned char sns)
+ 833          * @brief 获取按键标志，长按超时清除
+ 834          * @param sns：  对应的Sensor通道
+ 835          * @retval 无
+ 836          */
+ 837          void CTK_BF7615CMXX_XXXX_Get_KEYS_Touch(unsigned char sns)
+ 838          {
+ 839   1      
+ 840   1        if(sensor_open[sns] < 32)
+ 841   1        {
+ 842   2          if(((sensor_flag_l & (((unsigned long)0x01) << sensor_open[sns]))==0))
+ 843   2          {
+ 844   3            touch_left_count[sns]++;
+ 845   3            
+ 846   3            if(touch_left_count[sns] >= TK_LEFT_COUNT)
+ 847   3            {
+ 848   4                touch_left_count[sns] = 0;
+ 849   4                keys_flag_l &= ~(((unsigned long)0x01) << sensor_open[sns]);
+ 850   4            }
+ 851   3          }
+ 852   2          else
+ 853   2          {
+ 854   3            touch_left_count[sns] = 0;
+ 855   3          }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 15  
+
+ 856   2        }
+ 857   1        else
+ 858   1        {
+ 859   2          if(((sensor_flag_h & (((unsigned long)0x01) << (sensor_open[sns]-32)))==0))
+ 860   2          {
+ 861   3            touch_left_count[sns]++;
+ 862   3            
+ 863   3            if(touch_left_count[sns] >= TK_LEFT_COUNT)
+ 864   3            {
+ 865   4                touch_left_count[sns] = 0;
+ 866   4                keys_flag_h &= ~(((unsigned long)0x01) << (sensor_open[sns]-32));
+ 867   4            }
+ 868   3          }
+ 869   2          else
+ 870   2          {
+ 871   3            touch_left_count[sns] = 0;
+ 872   3          }
+ 873   2        }
+ 874   1        
+ 875   1        
+ 876   1        if((sensor_flag_l != 0)||(sensor_flag_h != 0))
+ 877   1        {
+ 878   2          #if(LONG_KEY_COUNT != 0)
+ 879   2            if(long_key_clear_count >= LONG_KEY_COUNT)
+ 880   2            {
+ 881   3              Base_Line_Init();
+ 882   3              long_key_clear_count = 0;
+ 883   3              keys_flag_l = sensor_flag_l = 0;
+ 884   3              keys_flag_h = sensor_flag_h = 0;
+ 885   3            }
+ 886   2            
+ 887   2          #endif  
+ 888   2        }
+ 889   1        else
+ 890   1        {
+ 891   2          long_key_clear_count = 0;
+ 892   2        }
+ 893   1      }   
+ 894            
+ 895          
+ 896          
+ 897          /**
+ 898          * @fn void BF7615CMXX_XXXX_Set_Touch_Flag(void)
+ 899          * @brief 触摸判断并置位或者清除触摸标志位
+ 900          * @param 无
+ 901          * @retval 无
+ 902          */
+ 903          void BF7615CMXX_XXXX_Set_Touch_Flag(void)
+ 904          {
+ 905   1        #if SNS_NUM 
+ 906   1            if(parallel_mode == 0)
+ 907   1            {
+ 908   2              if(ctk_circle_done == 1)//中断模式
+ 909   2              {
+ 910   3                ctk_circle_done = 0;
+ 911   3                CTK_IE_CLR;//关CTK中断
+ 912   3                multi_key_count = 0;
+ 913   3                                  
+ 914   3                for(Sns_Count = 0; Sns_Count < SNS_NUM; Sns_Count++)
+ 915   3                {
+ 916   4                  
+ 917   4                  if(SNS[Sns_Count] != 255)
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 16  
+
+ 918   4                  {
+ 919   5                    
+ 920   5                    CTK_SNS_Renovate(Sns_Count,((ulong)FTH[sensor_open[Sns_Count]]*((ulong)CFG_Rb*1000/CTK_RB_ADJ))/100
+             -0);
+ 921   5                    
+ 922   5                    #if (MULTI_KEY_MAX_COUNT != 0)
+                              if((muli_key_flag_l & (((unsigned long)0x01) << sensor_open[Sns_Count]))||(muli_key_flag_h & (((un
+             -signed long)0x01) << (sensor_open[Sns_Count]-32))))
+                              {
+                                multi_key_count++;//多按键计数            
+                              }
+                            #endif
+ 928   5                    
+ 929   5                    CTK_BF7615CMXX_XXXX_Get_KEYS_Touch(Sns_Count);
+ 930   5                    
+ 931   5                    #if TRACEMODE
+                              scan_flag=1;
+                              if(sensor_open[Sns_Count] < 32)
+                              {
+                                if(keys_flag_l & ((long)0x01 << sensor_open[Sns_Count]))
+                                {
+                                  if(Sns_Count < 32)
+                                  {
+                                    keys_flag_l_Tracemode |= ((long)0x01 << Sns_Count);
+                                  }
+                                  else
+                                  {
+                                    keys_flag_h_Tracemode |= ((long)0x01 << (Sns_Count - 32));
+                                  }
+                                }
+                                else
+                                {
+                                  if(Sns_Count < 32)
+                                  {
+                                    keys_flag_l_Tracemode &= ~((long)0x01 << Sns_Count);
+                                  }
+                                  else
+                                  {
+                                    keys_flag_h_Tracemode &= ~((long)0x01 << (Sns_Count - 32));
+                                  }
+                                }
+                              }
+                              else
+                              {
+              
+                                if(keys_flag_h & ((long)0x01 << (sensor_open[Sns_Count] - 32)))
+                                {
+                                  keys_flag_h_Tracemode |= ((long)0x01 << Sns_Count);
+                                  if(Sns_Count < 32)
+                                  {
+                                    keys_flag_l_Tracemode |= ((long)0x01 << Sns_Count);
+                                  }
+                                  else
+                                  {
+                                    keys_flag_h_Tracemode |= ((long)0x01 << (Sns_Count - 32));
+                                  }
+                                }
+                                else
+                                {
+                                  if(Sns_Count < 32)
+                                  {
+                                    keys_flag_l_Tracemode &= ~((long)0x01 << Sns_Count);
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 17  
+
+                                  }
+                                  else
+                                  {
+                                    keys_flag_h_Tracemode &= ~((long)0x01 << (Sns_Count - 32));
+                                  }
+                                }
+                              }
+                              
+                            #endif
+ 987   5                    
+ 988   5                    #if UN_NORMAL_CHECK
+                              Rawdata_Un_Normal(Sns_Count);
+                            #endif
+ 991   5                  }
+ 992   4                  
+ 993   4                }
+ 994   3                #if (MULTI_KEY_MAX_COUNT != 0)
+                          if(multi_key_count > MULTI_KEY_MAX_COUNT)
+                          {
+                              keys_flag_l= 0;
+                              keys_flag_h= 0;
+                              multi_key_count = 0;
+                              multi_key_reset_cnt++;
+                              if(multi_key_reset_cnt >= MULTI_KEY_RST_COUNT)
+                              {
+                                
+                                multi_key_reset_cnt = 0;
+                                Base_Line_Init();
+                              }
+                          }
+                          else
+                          {
+                            multi_key_reset_cnt = 0;    
+                          }
+                        #endif
+1013   3                CTK_IE_SET;//开CTK中断
+1014   3              }
+1015   2            }
+1016   1            else
+1017   1            {   
+1018   2              
+1019   2                #ifdef IDLE_MODE
+                          #if (IDLE_MODE == 1)
+                      
+                            Idle();   
+                          #endif
+                        #endif
+1025   2            }
+1026   1            
+1027   1        #endif
+1028   1      }
+1029          #endif
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   3104    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     69       1
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----      17
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+C51 COMPILER V9.54   BF7615CMXX_XXXX_CTK_TOUCH                                             08/01/2024 11:26:18 PAGE 18  
+
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

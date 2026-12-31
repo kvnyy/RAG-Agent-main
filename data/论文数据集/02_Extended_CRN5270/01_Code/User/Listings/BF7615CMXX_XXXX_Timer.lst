@@ -1,0 +1,563 @@
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE BF7615CMXX_XXXX_TIMER
+OBJECT MODULE PLACED IN .\Objects\BF7615CMXX_XXXX_Timer.obj
+COMPILER INVOKED BY: C:\Keil_v5\C51\BIN\C51.EXE ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_Timer.c OMF2 OPTIMIZE(8,SPE
+                    -ED) BROWSE INCDIR(..\Libraries\BF7615CMXX_XXXX\Include;..\Libraries\BF7615CMXX_XXXX\Source;..\Libraries\Lib;..\Libraries
+                    -\Peripherals\inc;..\Libraries\Peripherals\src;..\User) DEBUG PRINT(.\Listings\BF7615CMXX_XXXX_Timer.lst) TABS(2) OBJECT(
+                    -.\Objects\BF7615CMXX_XXXX_Timer.obj)
+
+line level    source
+
+   1          #include "Config.h"
+   2          #include "..\USER_APP\inc\app_work_statues.h"
+   3          #include "..\USER_APP\inc\app_filter_deal.h"
+   4          #include "..\USER_HALL\inc\api_flow_deal.h"
+   5          #include "..\USER_HALL\inc\api_led.h"
+   6          
+   7          /*ÓÃ»§±äÁ¿*/
+   8          static xdata uint8_t timebase_1s_cnt = 0;  //
+   9          static xdata uint8_t s_timebase_10ms_cnt = 0;
+  10          static xdata uint8_t s_timebase_100ms_cnt = 0;
+  11          /*ÓÃ»§±äÁ¿*/
+  12          /****************************************************************/
+  13          //timer²Î¿¼·¶Àý£ºBF7615CMXX_XXXX_API_Timer.cºÍBF7615CMXX_XXXX_API_Timer.h
+  14          /****************************************************************/
+  15          #if TIMER0_EN
+  16            uchar TH0_Reload = 0;
+  17            uchar TL0_Reload = 0;
+  18            #if SNS_NUM
+  19            uint xdata ctk_soft_reset_max_count = 30000;
+  20            #endif
+  21          
+  22            uint xdata sclen_soft_reset_count = 0;
+  23            uint xdata sclen_soft_reset_max_count = 0;
+  24          
+  25          #endif 
+  26          
+  27          #if TIMER1_EN
+  28            uchar TH1_Reload = 0;
+  29            uchar TL1_Reload = 0;
+  30          #endif
+  31          
+  32          #if TIMER2_EN
+                uchar TH2_Reload = 0;
+                uchar TL2_Reload = 0;
+              #endif
+  36          
+  37          #if TIMER3_EN
+                uchar TH3_Reload = 0;
+                uchar TL3_Reload = 0;
+              #endif
+  41          
+  42          
+  43          
+  44          /**
+  45          * @fn void Reset_Cnt_Add()
+  46          * @brief CTK/IIC/Íâ²¿ÖÐ¶Ï³ö´í¼ÆÊýÆ÷ÀÛ¼Óº¯Êý
+  47          * @param ÎÞ
+  48          * @retval ÎÞ
+  49          */
+  50          #if TIMER0_EN
+  51            #if SNS_NUM
+  52            void Reset_Cnt_Add()
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 2   
+
+  53            {
+  54   1            ctk_soft_reset_count++;
+  55   1        
+  56   1            if(ctk_soft_reset_count >= ctk_soft_reset_max_count)
+  57   1            {
+  58   2              ctk_soft_reset_count = 0;
+  59   2              SOFT_RST = 0x55;
+  60   2            }
+  61   1        }
+  62            #endif
+  63          #endif
+  64          
+  65          
+  66          /**
+  67          * @fn void Set_SCLEN(void)
+  68          * @brief ¼ÆÊýÅÐ¶Ï»Ö¸´SCLEN£¬¶¨Ê±Æ÷0¿ªÆôÓÐÐ§£¬½¨Òé¶¨Ê±Ê±¼äÉèÖÃÎª1Ms
+  69          * @param ÎÞ
+  70          * @retval ÎÞ
+  71          */
+  72          #if TIMER0_EN
+  73            #ifdef IICS_EN
+                #if IICS_EN
+                  void Set_SCLEN(void)
+                  {
+                  
+                      if(SCLEN == 0)
+                      {
+                        sclen_soft_reset_count++;//SCLENÎ´ÊÍ·Å¼ÆÊý
+                        if(sclen_soft_reset_count >= sclen_soft_reset_max_count)
+                        {
+                          SCLEN_SET;
+                          sclen_soft_reset_count = 0;             
+                        }         
+                      }
+                      else
+                      {
+                        sclen_soft_reset_count = 0; 
+                      } 
+                  }
+                #endif
+                #endif
+  94          #endif
+  95          
+  96          
+  97          /**
+  98          * @fn void Timer0_Init(uint Timer0Us)
+  99          * @brief ¶¨Ê±Æ÷0³õÊ¼»¯,¸ù¾ÝÊµ¼ÊÓ¦ÓÃÅäÖÃ³õÊ¼»¯
+ 100          * @param ÎÞ
+ 101          * @retval ÎÞ
+ 102          */
+ 103          #if TIMER0_EN
+ 104          
+ 105            #pragma message "±àÒë£¬void Timer0_Init(uint Timer0Us)º¯Êý"
+*** MESSAGE C286 IN LINE 105 OF ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_Timer.c: ±àÒë£¬void Timer0_Init(uint Timer0
+             -Us)º¯Ê
+ 106            void Timer0_Init(uint Timer0Us)
+ 107            {
+ 108   1          EA = 0;//¹Ø×ÜÖÐ¶Ï£»
+ 109   1          TH0 = 0;
+ 110   1          TL0 = 0;
+ 111   1          T0_IP_SET;//ÉèÖÃTimer0ÖÐ¶ÏÓÅ¼¶£¬¸ù¾ÝÊµ¼ÊÓ¦ÓÃÅäÖÃ
+ 112   1          T0_INT_FLAG_CLR;//Çå³ýTimer0ÖÐ¶Ï±êÖ¾
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 3   
+
+ 113   1          T0_MODE_SET(1); //Timer0¶¨Ê±Ä£Ê½Ñ¡Ôñ£º0£º13bit¶¨Ê±Ä£Ê½£¬1£º16bit¶¨Ê±£¬2£º8bit×Ô¶¯ÖØÔØÄ£Ê½¶¨Ê±Ä£Ê½£¬3£º8b
+             -it¶¨Ê±ºÍ8bit¶¨Ê±Ä£Ê½ tiemr0_clk=(1/12)*sys_clk
+ 114   1          
+ 115   1          TH0_Reload = (65536 - ((uint)((Timer0Us*1.0)*((SYS_CLK_FRE*1.0)/12.0))))>>8;
+ 116   1          TL0_Reload = (65536 - ((uint)((Timer0Us*1.0)*((SYS_CLK_FRE*1.0)/12.0))));
+ 117   1          TH0 = TH0_Reload; 
+ 118   1          TL0 = TL0_Reload;
+ 119   1          
+ 120   1          // //¶¨Ê±125us
+ 121   1          // TH0 = 0x83;//256-125;//256(us)-125(us);//(1/12)SYS_CLK(12MHz)
+ 122   1          // TL0 = 0x83;//256-125;
+ 123   1          
+ 124   1          #if SNS_NUM
+ 125   1            ctk_soft_reset_max_count = (500000 / Timer0Us);//¼ÆËã¶¨Ê±500msµÄ´ÎÊý
+ 126   1          #endif
+ 127   1          
+ 128   1          
+ 129   1          #ifdef IICS_EN
+                    #if IICS_EN
+                    sclen_soft_reset_max_count = (500000 / Timer0Us);//¼ÆËã¶¨Ê±500msµÄ´ÎÊý
+                    #endif
+                  #endif
+ 134   1          
+ 135   1          #ifdef IDLE_MODE
+                    #if IDLE_MODE
+                    Idle_Time_Count =  (1000 / Timer0Us);//¼ÆËã¶¨Ê±1msµÄ´ÎÊý
+                    #endif
+                  #endif
+ 140   1          
+ 141   1          #ifdef ADC_IS_OPEN
+                    #if ADC_IS_OPEN
+                      #if ADC_MODE
+                      ADC_Rest_Max_Count = (100000 / Timer0Us);//¼ÆËã¶¨Ê±100msµÄ´ÎÊý
+                      #endif
+                    #endif
+                  #endif
+ 148   1      
+ 149   1      
+ 150   1          T0_IE_SET;//Ê¹ÄÜTimer0ÖÐ¶Ï 
+ 151   1          T0_RUN;//¿ªÆôTimer0
+ 152   1          EA = 1;//¿ª×ÜÖÐ¶Ï
+ 153   1          
+ 154   1        }
+ 155          
+ 156            
+ 157          /**
+ 158          * @fn void Timer0_ISR() interrupt 1
+ 159          * @brief ¶¨Ê±Æ÷0ÖÐ¶Ï×Óº¯Êý
+ 160          * @param ÎÞ
+ 161          * @retval ÎÞ
+ 162          */
+ 163          void Timer0_ISR() interrupt 1
+ 164          {
+ 165   1        static uchar xdata addr_bak = 0;
+ 166   1        PUSH_REG_ADDR_SFR();
+ 167   1        
+ 168   1        TH0 = TH0 + TH0_Reload; 
+ 169   1        TL0 = TL0 + TL0_Reload;//·Ç×Ô¶¯ÖØÔØÄ£Ê½
+ 170   1      
+ 171   1        T0_INT_FLAG_CLR;//Çå³ýTimer0ÖÐ¶Ï±êÖ¾
+ 172   1        
+ 173   1        
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 4   
+
+ 174   1        #ifdef SNS_NUM
+ 175   1          #if SNS_NUM
+ 176   1            #if (TRACEMODE == TRUE)
+                      if(Puiv_Start==1&&Trace_Start==1&&Puiv_Time<1100)
+                      {
+                        Puiv_Time++;
+                      }
+                    #endif
+ 182   1              Reset_Cnt_Add();
+ 183   1              if((keys_flag_l != 0)||(keys_flag_h != 0))
+ 184   1              {
+ 185   2                long_key_clear_count++; 
+ 186   2              }
+ 187   1              else
+ 188   1              {
+ 189   2                long_key_clear_count = 0;
+ 190   2              }
+ 191   1          #endif
+ 192   1        #endif
+ 193   1              
+ 194   1          #ifdef IICS_EN
+                    #if IICS_EN
+                      Set_SCLEN();
+                    #endif
+                  #endif
+ 199   1      
+ 200   1          #ifdef ADC_IS_OPEN
+                    #if ADC_IS_OPEN
+                      #if ADC_MODE
+                        ADC_Reset_Count();
+                      #endif
+                    #endif
+                  #endif
+ 207   1      
+ 208   1          #ifdef IDLE_MODE
+                    #if IDLE_MODE
+                      #ifdef SNS_NUM
+                        #if SNS_NUM
+                          if((keys_flag_l == 0) && ((keys_flag_h == 0)))
+                          {
+                            
+                            if(Idle_Flag == 0)
+                            {
+                              Idle_Time_Count1++;
+                              
+                              if(Idle_Time_Count1 >= Idle_Time_Count)
+                              {
+                                Idle_Time_Count1 = 0;
+                                Idle_Wait_Count++;
+                                if(Idle_Wait_Count > (Step_In_Idle_Time-50))
+                                {             
+                                    parallel_mode = 1;              
+                                }
+                                if(Idle_Wait_Count > Step_In_Idle_Time)
+                                {
+                                  
+                                  Idle_Wait_Count = 0;
+                                  Idle_Flag = 1;
+                                                              
+                                }
+                              }
+                            }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 5   
+
+                            else
+                            {
+                                
+                            }
+                          }
+                          else
+                          {
+                            Idle_Flag = 0;
+                            Idle_Time_Count1 = 0;
+                            Idle_Wait_Count = 0;
+                          }
+                        #endif
+                      #endif
+                    #endif
+                  #endif
+ 251   1          
+ 252   1          #ifdef VolDet_EN        
+ 253   1            #if(VolDet_EN == 1)
+ 254   1        
+ 255   1              if(Low_Volotage_Flag == 1)
+ 256   1              {
+ 257   2                if(Low_Volotage_Flag_Count < 10000)
+ 258   2                {
+ 259   3                  Low_Volotage_Flag_Count++;
+ 260   3                  if(Low_Volotage_Flag_Count >= VolDet_COUNT)//VolDet_COUNT*(timer0¶¨Ê±)
+ 261   3                  {
+ 262   4                    Low_Volotage_Flag_Count = 0;
+ 263   4                    Low_Volotage_Flag = 0;
+ 264   4                    Low_Volotage_Flag_Confirm = 1;//VolDet_COUNT*(timer0¶¨Ê±)
+ 265   4                  }
+ 266   3                } 
+ 267   2              }
+ 268   1              if(Low_Volotage_Flag_Confirm == 1)
+ 269   1              {
+ 270   2                Low_Volotage_Flag_Confirm_count++;
+ 271   2                if(Low_Volotage_Flag_Confirm_count >= 30000)//Èô¶¨Ê±Æ÷¶¨Ê±Îª1ms£¬30000¶ÔÓ¦30s¼ÆÊýÇåÁã£¬Low_Volotage_F
+             -lag_ConfirmÇå0£¬¸ù¾ÝÊµ¼ÊÏîÄ¿µ÷ÊÔ
+ 272   2                {
+ 273   3                  Low_Volotage_Flag_Confirm_count = 0;
+ 274   3                  Low_Volotage_Flag_Confirm = 0;
+ 275   3                }
+ 276   2              }
+ 277   1            #endif
+ 278   1          #endif  
+ 279   1          /*ÓÃ»§´úÂë*/
+ 280   1          s_timebase_10ms_cnt++;        
+ 281   1          if (s_timebase_10ms_cnt >= 10)
+ 282   1          {
+ 283   2            s_timebase_10ms_cnt = 0;
+ 284   2            g_f_10ms_timebase = 1;
+ 285   2            s_timebase_100ms_cnt++;
+ 286   2            if (s_timebase_100ms_cnt >= 10)
+ 287   2            {
+ 288   3              s_timebase_100ms_cnt = 0;
+ 289   3              g_f_100ms_timebase = 1; 
+ 290   3              timebase_1s_cnt++;
+ 291   3              if(timebase_1s_cnt >= 10)
+ 292   3              {
+ 293   4                timebase_1s_cnt = 0;
+ 294   4                g_f_1s_timebase = 1;          
+ 295   4              }         
+ 296   3            }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 6   
+
+ 297   2          }
+ 298   1          /*ÓÃ»§´úÂë*/      
+ 299   1          POP_REG_ADDR_SFR();
+ 300   1      }
+ 301          #endif
+ 302          
+ 303          
+ 304          /**
+ 305          * @fn void Timer1_Init(uint Timer1Us)
+ 306          * @brief ¶¨Ê±Æ÷1³õÊ¼»¯
+ 307          * @param Timer1Us£º   ¶¨Ê±Timer1Us usÊ±¼ä£¬Timer1UsÈ¡Öµ·¶Î§1~10000 
+ 308          * @retval ÎÞ
+ 309          */
+ 310          #if ((TIMER1_EN == 1))
+ 311          #pragma message "±àÒë£¬void Timer1_Init(uint Timer1Us)º¯Êý"
+*** MESSAGE C286 IN LINE 311 OF ..\Libraries\Peripherals\src\BF7615CMXX_XXXX_Timer.c: ±àÒë£¬void Timer1_Init(uint Timer1
+             -Us)º¯Ê
+ 312          void Timer1_Init(uint Timer1Us)
+ 313          {
+ 314   1        EA = 0;//¹Ø×ÜÖÐ¶Ï£»
+ 315   1        T1_IP_SET;//ÉèÖÃTimer1ÖÐ¶ÏÓÅ¼¶Îª¸ß£¬¸ù¾ÝÊµ¼ÊÓ¦ÔËÉèÖÃÓÅÏÈ¼¶
+ 316   1        T1_INT_FLAG_CLR;//Çå³ýTimer1ÖÐ¶Ï±êÖ¾
+ 317   1        T1_MODE_SET(1); //ÉèÖÃÎª16Î»¼ÆËãÆ÷£¬tiemr1_clk=(1/12)*sys_clk
+ 318   1      
+ 319   1        TH1_Reload = (65536 - ((uint)((Timer1Us*1.0)*((SYS_CLK_FRE*1.0)/12.0))))>>8;
+ 320   1        TL1_Reload = (65536 - ((uint)((Timer1Us*1.0)*((SYS_CLK_FRE*1.0)/12.0))));
+ 321   1          
+ 322   1        TH1 = TH1_Reload; 
+ 323   1        TL1 = TL1_Reload;
+ 324   1      
+ 325   1        T1_IE_SET;//¿ªTimer1ÖÐ¶ÏÊ¹ÄÜ 
+ 326   1        T1_RUN;//¿ªÆôTimer1
+ 327   1        EA = 1;//¿ª×ÜÖÐ¶Ï   
+ 328   1      }
+ 329          
+ 330          
+ 331          /**
+ 332          * @fn void Timer1_ISR() interrupt 3
+ 333          * @brief ¶¨Ê±Æ÷1ÖÐ¶Ï×Óº¯Êý
+ 334          * @param ÎÞ
+ 335          * @retval ÎÞ
+ 336          */
+ 337          void Timer1_ISR() interrupt 3
+ 338          { 
+ 339   1        static uchar xdata addr_bak = 0;
+ 340   1        PUSH_REG_ADDR_SFR();
+ 341   1        T1_INT_FLAG_CLR;//Çå³ýTimer1ÖÐ¶Ï±êÖ¾
+ 342   1        TH1 = TH1_Reload;   
+ 343   1        TL1 = TL1_Reload; 
+ 344   1        Flow_Chk_isr();
+ 345   1        POP_REG_ADDR_SFR();
+ 346   1      } 
+ 347          #endif
+ 348          
+ 349          
+ 350          /**
+ 351          * @fn void Timer2_Init(unsigned int Timer2Ms,uchar timer2_clk_sel)
+ 352          * @brief ¶¨Ê±Æ÷2³õÊ¼»¯
+ 353          * @param Timer2Ms£º ¶¨Ê±imsÊ±¼ä£¬iÈ¡Öµ·¶Î§1~1999
+ 354          * @param timer2_clk_sel£º Ê±ÖÓÔ´Ñ¡Ôñ£º0£ºÄÚ²¿RC32.7KHz£¬1£ºÍâ²¿¾§Õñ32768Hz,2£ºÍâ²¿¾§Õñ4MHz
+ 355          * @retval ÎÞ
+ 356          */
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 7   
+
+ 357          #if TIMER2_EN
+              
+                #pragma message "±àÒë£¬void Timer2_Init(uint Timer2Ms,uchar timer2_clk_sel)º¯Êý"
+                void Timer2_Init(unsigned int Timer2Ms,uchar timer2_clk_sel)
+                {
+                  unsigned int data dat;
+                      
+                  EA = 0;//¹Ø×ÜÖÐ¶Ï£»
+                  
+                  T2_IP_SET;//ÉèÖÃTimer2ÖÐ¶ÏÓÅ¼¶Îª¸ß£¬¸ù¾ÝÊµ¼ÊÓ¦ÔËÉèÖÃÓÅÏÈ¼¶
+                  T2_INT_FLAG_CLR;//Çå³ýTimer2ÖÐ¶Ï±êÖ¾
+                  T2_STOP;//bit0Îª0Ê±Í£Ö¹¼ÆÊ±£¬bit0Îª1Ê±¿ªÆô¼ÆÊ±
+                  dat = (Timer2Ms * 32.768)-1;//ÄÚ²¿RC32.7KHz
+                  TIMER2_SET_H = (dat / 256);//ÉèÖÃTimer2¶¨Ê±³õÖµ¸ß8Î»
+                  TIMER2_SET_L = (dat % 256);//ÉèÖÃTimer2¶¨Ê±³õÖµµÍ8Î»
+                  T2_CNT_MODE_SET(0);//Timer2¶¨Ê±²½½øÄ£Ê½Ñ¡Ôñ£º0£ºÒ»¸öÊ±ÖÓ²½½ø£¬1£º65536¸öÊ±ÖÓ²½½ø
+                  T2_MODE_SET(1);//bit1Îª0Ê±ÊÖ¶¯ÖØÔØÄ£Ê½£¬bit[1] 1ÎªÊ±×Ô¶¯ÖØÔØÄ£Ê½  
+                  
+                  if (timer2_clk_sel == 0)//0ÎªÄÚ²¿RC32K
+                  {
+                    dat = (Timer2Ms * 32.768)-1;//ÄÚ²¿RC32.7KHz
+                    TIMER2_SET_H = (dat / 256);//ÉèÖÃTimer2¶¨Ê±³õÖµ¸ß8Î»
+                    TIMER2_SET_L = (dat % 256);//ÉèÖÃTimer2¶¨Ê±³õÖµµÍ8Î»
+                  
+                    T2_XTAL_SET(1);//Timer2 Íâ²¿¾§Õñ¿ª¹Ø,1Îª¹Ø£¬0Îª¿ª
+                    
+                    T2_CLK_SET(0);//Timer2¶¨Ê±Ê±ÖÓÑ¡Ôñ£º0£ºÄÚ²¿RC32.7KHz£¬1£ºÍâ²¿¾§Õñ
+                  }
+                  else if(timer2_clk_sel == 1)//1ÎªÍâ²¿¾§Õñ32768Hz
+                  {
+                    dat = (Timer2Ms * 32.768)-1;//Íâ²¿RC32.7KHz
+                    TIMER2_SET_H = (dat / 256);//ÉèÖÃTimer2¶¨Ê±³õÖµ¸ß8Î»
+                    TIMER2_SET_L = (dat % 256);//ÉèÖÃTimer2¶¨Ê±³õÖµµÍ8Î»
+                    
+                    TRISA |= 0x0C;
+                    T2_XTAL_SET(0);//Timer2 Íâ²¿¾§Õñ¿ª¹Ø,1Îª¹Ø£¬0Îª¿ª
+                    T2_XTAL_CLK_SET(0);//Timer2 Íâ²¿¾§ÕñÀàÐÍÑ¡Ôñ,1Îª4MHz£¬0Îª32768Hz
+                    T2_CLK_SET(1);//Timer2¶¨Ê±Ê±ÖÓÑ¡Ôñ£º0£ºÄÚ²¿RC32.7KHz£¬1£ºÍâ²¿¾§Õñ
+                  }
+                  else if(timer2_clk_sel == 2)//2ÎªÍâ²¿¾§Õñ4MHz
+                  {
+                    dat = (Timer2Ms * 4000)-1;//Íâ²¿¾§Õñ4MHz
+                    TIMER2_SET_H = (dat / 256);//ÉèÖÃTimer2¶¨Ê±³õÖµ¸ß8Î»
+                    TIMER2_SET_L = (dat % 256);//ÉèÖÃTimer2¶¨Ê±³õÖµµÍ8Î»
+                    
+                    TRISA |= 0x0C;
+                    T2_XTAL_SET(0);//Timer2 Íâ²¿¾§Õñ¿ª¹Ø,1Îª¹Ø£¬0Îª¿ª
+                    T2_XTAL_CLK_SET(1);//Timer2 Íâ²¿¾§ÕñÀàÐÍÑ¡Ôñ,1Îª4MHz£¬0Îª32768Hz
+                    T2_CLK_SET(1);//Timer2¶¨Ê±Ê±ÖÓÑ¡Ôñ£º0£ºÄÚ²¿RC32.7KHz£¬1£ºÍâ²¿¾§Õñ
+                  }
+                  else
+                  {
+                    
+                  }
+                  
+              
+                  T2_IE_SET;//¿ªÆôTimer2ÖÐ¶ÏÊ¹ÄÜ
+                  T2_RUN;//¿ªÆôTimer2
+                  EA = 1;//¿ª×ÜÖÐ¶Ï 
+                
+                }
+                #endif
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 8   
+
+ 419            
+ 420            
+ 421          /**
+ 422          * @fn void Timer2_WDT_ISR() interrupt 14
+ 423          * @brief ¶¨Ê±Æ÷2ÖÐ¶Ï×Óº¯Êý
+ 424          * @param ÎÞ
+ 425          * @retval ÎÞ
+ 426          */
+ 427          void Timer2_WDT_ISR() interrupt 14
+ 428          {
+ 429   1        
+ 430   1        static uchar xdata addr_bak = 0;
+ 431   1        
+ 432   1        PUSH_REG_ADDR_SFR();
+ 433   1        if(INT_PE_STAT&0x08)//Timer2ÖÐ¶Ï
+ 434   1        {
+ 435   2          IRCON1 &= ~0x80;//Çå³ýTimer2ÖÐ¶Ï±êÖ¾
+ 436   2          INT_PE_STAT = ~0x08;//¶ÔÓ¦Î»Ð´0,ÆäËüÎ»Ð´1
+ 437   2        }
+ 438   1        if(INT_PE_STAT&0x04)//PWM0ÖÐ¶Ï
+ 439   1        {
+ 440   2          IRCON1 &= ~0x80;//Çå³ýTimer2ÖÐ¶Ï±êÖ¾
+ 441   2          INT_PE_STAT = ~0x04;//¶ÔÓ¦Î»Ð´0,ÆäËüÎ»Ð´1
+ 442   2        }
+ 443   1        POP_REG_ADDR_SFR();
+ 444   1      }
+ 445          
+ 446          
+ 447          /**
+ 448          * @fn void Timer3_Init(uint Timer3Us,bit timer3_clk_div)
+ 449          * @brief ¶¨Ê±Æ÷3³õÊ¼»¯
+ 450          * @param Timer3Us£º ¶¨Ê±Timer3Us usÊ±¼ä£¬Timer3UsÈ¡Öµ·¶Î§1~10000
+ 451          * @param timer3_clk_div£º 0£º24MHz/12£¬1£º24MHz/4
+ 452          * @retval ÎÞ
+ 453          */
+ 454          #if ((TIMER3_EN == 1))
+              #pragma message "±àÒë£¬void Timer3_Init(uint Timer3Us,bit timer3_clk_div)º¯Êý"
+              void Timer3_Init(uint Timer3Us,bit timer3_clk_div)
+              {
+                EA = 0;//¹Ø×ÜÖÐ¶Ï£»
+                T3_IP_SET;//ÉèÖÃTimer3ÖÐ¶ÏÓÅ¼¶Îª¸ß£¬¸ù¾ÝÊµ¼ÊÓ¦ÔËÉèÖÃÓÅÏÈ¼¶
+                T3_INT_FLAG_CLR;//Çå³ýTimer3ÖÐ¶Ï±êÖ¾
+                T3_CLK_DIV_SET((uchar)timer3_clk_div);//Timer3¶¨Ê±Ê±ÖÓ·ÖÆµÑ¡Ôñ£º0£º24MHz/12£¬1£º24MHz/4
+                T3_MODE_SET(1); //Timer3¶¨Ê±Ä£Ê½Ñ¡Ôñ£º0£ºÊÖ¶¯ÖØÔØÄ£Ê½£¬1£º1×Ô¶¯ÖØÔØÄ£Ê½
+                if(timer3_clk_div == 0)
+                {
+              
+                  TH3_Reload = ((uint)((Timer3Us*1.0)*((2.0))))>>8;
+                  TL3_Reload = ((uint)((Timer3Us*1.0)*((2.0))));
+                    
+                  TIMER3_SET_H = TH3_Reload; 
+                  TIMER3_SET_L = TL3_Reload;
+                  
+                }
+                else
+                {
+                  TH3_Reload = ((uint)((Timer3Us*1.0)*((6.0))))>>8;
+                  TL3_Reload = ((uint)((Timer3Us*1.0)*((6.0))))-1;
+                    
+                  TIMER3_SET_H = TH3_Reload; 
+                  TIMER3_SET_L = TL3_Reload;
+                }
+C51 COMPILER V9.54   BF7615CMXX_XXXX_TIMER                                                 08/01/2024 11:26:19 PAGE 9   
+
+              
+                T3_IE_SET;//¿ªTimer3ÖÐ¶ÏÊ¹ÄÜ 
+                T3_RUN;//¿ªÆôTimer3
+                EA = 1;//¿ª×ÜÖÐ¶Ï   
+              }
+              
+              #endif
+ 488          
+ 489          
+ 490          /**
+ 491          * @fn  void Timer3_PWM1_ISR() interrupt 19
+ 492          * @brief  ¶¨Ê±Æ÷3/PWM1ÖÐ¶Ï×Óº¯Êý
+ 493          * @param  ÎÞ
+ 494          * @retval  ÎÞ
+ 495          */
+ 496          void Timer3_PWM1_ISR() interrupt 19
+ 497          { 
+ 498   1        static uchar xdata addr_bak = 0;
+ 499   1        PUSH_REG_ADDR_SFR();
+ 500   1        if(INT_PE_STAT&0x40)//Timer3ÖÐ¶Ï
+ 501   1        {
+ 502   2          IRCON2 &= ~0x10;//Çå³ýTimer3ÖÐ¶Ï±êÖ¾
+ 503   2          INT_PE_STAT = ~0x40;//¶ÔÓ¦Î»Ð´0,ÆäËüÎ»Ð´1
+ 504   2        }
+ 505   1        if(INT_PE_STAT&0x80)//PWM1ÖÐ¶Ï
+ 506   1        {
+ 507   2          IRCON2 &= ~0x10;//Çå³ýTimer3ÖÐ¶Ï±êÖ¾
+ 508   2          INT_PE_STAT = ~0x80;//¶ÔÓ¦Î»Ð´0,ÆäËüÎ»Ð´1
+ 509   2        }
+ 510   1        POP_REG_ADDR_SFR();
+ 511   1      }     
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    723    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =     13    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      4       4
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

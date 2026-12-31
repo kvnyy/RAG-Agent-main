@@ -1,0 +1,161 @@
+{
+  "arms": {
+    "fixed_single_round": {
+      "questions": 5,
+      "missed_retrieval_rate": 0.0,
+      "unnecessary_retrieval_rate": 0.2,
+      "routing_macro_f1": 0.24999999999999997,
+      "routing_per_class": {
+        "direct": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        },
+        "single_hop": {
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1": 0.7499999999999999,
+          "support": 3
+        },
+        "multi_hop": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        }
+      },
+      "routing_confusion_matrix": {
+        "direct": {
+          "direct": 0,
+          "single_hop": 1,
+          "multi_hop": 0
+        },
+        "single_hop": {
+          "direct": 0,
+          "single_hop": 3,
+          "multi_hop": 0
+        },
+        "multi_hop": {
+          "direct": 0,
+          "single_hop": 1,
+          "multi_hop": 0
+        }
+      },
+      "retrieval_trigger_f1": 0.888888888888889,
+      "required_source_recall": null,
+      "first_round_evidence_recall_at_k": 0.5,
+      "first_round_single_hop_recall_at_k": 0.6666666666666666,
+      "first_round_multi_hop_recall_at_k": 0.0
+    },
+    "heuristic_routed": {
+      "questions": 5,
+      "missed_retrieval_rate": 0.0,
+      "unnecessary_retrieval_rate": 0.0,
+      "routing_macro_f1": 0.6190476190476191,
+      "routing_per_class": {
+        "direct": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1
+        },
+        "single_hop": {
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571428571428571,
+          "support": 3
+        },
+        "multi_hop": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        }
+      },
+      "routing_confusion_matrix": {
+        "direct": {
+          "direct": 1,
+          "single_hop": 0,
+          "multi_hop": 0
+        },
+        "single_hop": {
+          "direct": 0,
+          "single_hop": 3,
+          "multi_hop": 0
+        },
+        "multi_hop": {
+          "direct": 0,
+          "single_hop": 1,
+          "multi_hop": 0
+        }
+      },
+      "retrieval_trigger_f1": 1.0,
+      "required_source_recall": 1.0,
+      "first_round_evidence_recall_at_k": 0.625,
+      "first_round_single_hop_recall_at_k": 0.6666666666666666,
+      "first_round_multi_hop_recall_at_k": 0.5
+    },
+    "adaptive_rag_3way": {
+      "questions": 5,
+      "missed_retrieval_rate": 0.0,
+      "unnecessary_retrieval_rate": 0.0,
+      "routing_macro_f1": 1.0,
+      "routing_per_class": {
+        "direct": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1
+        },
+        "single_hop": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "multi_hop": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1
+        }
+      },
+      "routing_confusion_matrix": {
+        "direct": {
+          "direct": 1,
+          "single_hop": 0,
+          "multi_hop": 0
+        },
+        "single_hop": {
+          "direct": 0,
+          "single_hop": 3,
+          "multi_hop": 0
+        },
+        "multi_hop": {
+          "direct": 0,
+          "single_hop": 0,
+          "multi_hop": 1
+        }
+      },
+      "retrieval_trigger_f1": 1.0,
+      "required_source_recall": 1.0,
+      "first_round_evidence_recall_at_k": 0.625,
+      "first_round_single_hop_recall_at_k": 0.6666666666666666,
+      "first_round_multi_hop_recall_at_k": 0.5
+    },
+    "rowen_trigger": {
+      "questions": 5,
+      "missed_retrieval_rate": 0.0,
+      "unnecessary_retrieval_rate": 0.0,
+      "routing_macro_f1": null,
+      "routing_per_class": null,
+      "routing_confusion_matrix": null,
+      "retrieval_trigger_f1": 1.0,
+      "required_source_recall": null,
+      "first_round_evidence_recall_at_k": 0.5,
+      "first_round_single_hop_recall_at_k": 0.6666666666666666,
+      "first_round_multi_hop_recall_at_k": 0.0
+    }
+  }
+}
